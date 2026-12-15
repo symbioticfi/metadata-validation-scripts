@@ -13,7 +13,10 @@ const conversions: Record<string, string> = protocols.tokens.conversions;
 
 const eulerFactory = "0x29a56a1b8214D9Cf7c5561811750D5cBDb45CC8e" as Address;
 const morphoVaultFactory = "0xA1D94F746dEfa1928926b84fB2596c06926C0405" as Address;
-const morphoBlue = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb" as Address;
+const marketCores: Record<string, Address> = {
+    morpho_blue: "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+    lido_lend: "0x026a770badc7126c7252Ef8d407E5b9C56147491",
+};
 
 const eulerAbi = parseAbi(["function isProxy(address) view returns (bool)"]);
 const morphoVaultAbi = parseAbi(["function isVaultV2(address) view returns (bool)"]);
@@ -81,7 +84,10 @@ export async function validateMerkleTargets(entries: TargetEntry[]): Promise<Tar
         .flatMap((entry, index) =>
             entry.ids.map((id, idIndex) => ({ protocol: entry.protocol, id, index, idIndex })),
         )
-        .filter(({ protocol }) => ["morpho_blue", ...vaultProtocols].includes(protocol));
+        .filter(
+            ({ protocol }) =>
+                Object.hasOwn(marketCores, protocol) || vaultProtocols.includes(protocol),
+        );
 
     if (getChain().id !== 1) {
         return selected.map(({ index, idIndex }) => ({
@@ -110,6 +116,7 @@ export async function validateMerkleTargets(entries: TargetEntry[]): Promise<Tar
     const results = await Promise.all(
         selected.map(async ({ protocol, id, index, idIndex }) => {
             try {
+                const marketCore = marketCores[protocol];
                 let valid: boolean;
                 switch (protocol) {
                     case "euler":
@@ -148,7 +155,7 @@ export async function validateMerkleTargets(entries: TargetEntry[]): Promise<Tar
                         break;
                     default: {
                         const market = await client.readContract({
-                            address: morphoBlue,
+                            address: marketCore,
                             abi: morphoMarketAbi,
                             functionName: "market",
                             args: [id as Hex],
@@ -161,23 +168,22 @@ export async function validateMerkleTargets(entries: TargetEntry[]): Promise<Tar
                     return { index, idIndex, message: `is not a registered ${protocol} target` };
                 }
 
-                const touched =
-                    protocol === "morpho_blue"
-                        ? (
-                              await client.readContract({
-                                  address: morphoBlue,
-                                  abi: morphoMarketAbi,
-                                  functionName: "idToMarketParams",
-                                  args: [id as Hex],
-                              })
-                          ).slice(0, 2)
-                        : [
-                              await client.readContract({
-                                  address: id.toLowerCase() as Address,
-                                  abi: assetAbi,
-                                  functionName: "asset",
-                              }),
-                          ];
+                const touched = marketCore
+                    ? (
+                          await client.readContract({
+                              address: marketCore,
+                              abi: morphoMarketAbi,
+                              functionName: "idToMarketParams",
+                              args: [id as Hex],
+                          })
+                      ).slice(0, 2)
+                    : [
+                          await client.readContract({
+                              address: id.toLowerCase() as Address,
+                              abi: assetAbi,
+                              functionName: "asset",
+                          }),
+                      ];
 
                 return { index, idIndex, message: unlisted(touched as string[]) };
             } catch {

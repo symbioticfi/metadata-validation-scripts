@@ -33,7 +33,8 @@ export default function getMerkleAdapterSchema() {
                           minItems: 1,
                           ...(protocol === "euler" ? { maxItems: 48 } : {}),
                           ...("allowedIds" in rule ? { maxItems: rule.allowedIds.length } : {}),
-                          ...(["morpho_blue", "morpho_vaultv2", "lagoon"].includes(protocol)
+                          ...(rule.idType === "bytes32" ||
+                          ["morpho_vaultv2", "lagoon"].includes(protocol)
                               ? { maxItems: 16 }
                               : {}),
                           items:

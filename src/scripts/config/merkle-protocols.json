@@ -37,6 +37,11 @@
         "requiresIds": true,
         "idType": "bytes32"
     },
+    "lido_lend": {
+        "requiresIds": true,
+        "idType": "bytes32",
+        "chainIds": [1]
+    },
     "morpho_vaultv2": {
         "requiresIds": true,
         "idType": "address"
