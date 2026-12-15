@@ -51,6 +51,16 @@ const targetProtocols = [
     "morpho_vaultv2",
     "tokens",
 ];
+// merkle-nav deployments/mainnet.jsonc, rwa.products (Ethereum block 26637381).
+const infinifiTokens = {
+    iusd: "0x48f9e38f3070ad8945dfeae3fa70987722e3d89c",
+    liusd1w: "0x12b004719fb632f1e7c010c6f5d6009fb4258442",
+    liusd2w: "0xf1839becaf586814d022f16cdb3504ff8d8ff361",
+    liusd4w: "0x66bcf6151d5558afb47c38b20663589843156078",
+    liusd6w: "0xb06cc4548febff3d66a680f9c516381c79bc9707",
+    liusd8w: "0xf68b95b7e851170c0e5123a3249dd1ca46215085",
+    liusd13w: "0xbd3f9814eb946e617f1d774a6762cdbec0bf087a",
+};
 const namedProducts = {
     midas: [
         "carrytradeusdtryleverage",
@@ -73,6 +83,7 @@ const namedProducts = {
     centrifuge: ["acrdx", "hyb", "jaaa", "jtrsy", "dejaaa", "dejtrsy"],
     pareto: ["aa_falconxusdc", "aa_fasanara", "aa_adaptivefrontier", "aa_rockawayx"],
     hastra: ["prime", "auto", "wylds"],
+    infinifi: Object.keys(infinifiTokens),
     openeden: ["hybond", "tbill"],
     noon: ["susn", "usn"],
     securitize: ["hinc"],
@@ -651,8 +662,9 @@ test("unsupported products and execution-only integrations are not allowlisted",
         "derive_v3",
         "dusd",
         "erc4626",
-        "liusd13w",
-        "liusd4w",
+        "infinifi",
+        "liusd",
+        "liusd3w",
         "morpho_midnight",
         "said",
         "spkcc",
@@ -1003,6 +1015,39 @@ test("Iris metadata accepts account-wide discovery on Ethereum only", async (t) 
         );
         const result = await f.run();
         assert.equal(result.code, code, result.output);
+    }
+});
+
+test("InfiniFi products use Ethereum token bindings and settle through iUSD and USDC", async (t) => {
+    for (const [protocol, token] of Object.entries(infinifiTokens)) {
+        assert.deepEqual(allowlist[protocol], {
+            requiresIds: false,
+            idType: "none",
+            chainIds: [1],
+            token,
+            requires: protocol === "iusd" ? [usdc] : [infinifiTokens.iusd, usdc],
+        });
+    }
+
+    const f = await fixture(t);
+    const receipt = { protocol: "iusd", ids: [] };
+    const locked = { protocol: "liusd4w", ids: [] };
+    const cash = { protocol: "tokens", ids: [usdc] };
+    for (const [chainId, protocols, expected] of [
+        [1, [receipt, cash], 0],
+        [1, [locked, receipt, cash], 0],
+        [1, [{ ...locked, ids: [infinifiTokens.liusd4w] }, receipt, cash], 1],
+        [1, [{ ...locked, subaccounts: [0] }, receipt, cash], 1],
+        [1, [{ protocol: "infinifi", ids: ["liusd4w"] }, receipt, cash], 1],
+        [1, [locked, { protocol: "tokens", ids: [usdc, infinifiTokens.iusd] }], 1],
+        [11155111, [receipt], 1],
+        [11155111, [locked], 1],
+    ]) {
+        const chains = [{ chainId, protocols }];
+        if (chainId !== 1) chains.push({ chainId: 1, protocols: [] });
+        await f.write(metadataPath, JSON.stringify({ chains }));
+        const result = await f.run();
+        assert.equal(result.code, expected, result.output);
     }
 });
 
@@ -1674,6 +1719,15 @@ test("all reviewed Ember vaults are selectable together", async (t) => {
 test("products require every token they pay out to be listed", async (t) => {
     const token = (name) => allowlist[name].token;
     for (const [name, protocols, missing] of [
+        ["iUSD without USDC", [{ protocol: "iusd", ids: [] }], [usdc]],
+        [
+            "liUSD without iUSD",
+            [
+                { protocol: "liusd13w", ids: [] },
+                { protocol: "tokens", ids: [usdc] },
+            ],
+            [infinifiTokens.iusd],
+        ],
         ["HINC without USDC", [{ protocol: "hinc", ids: [] }], [usdc]],
         [
             "HINC with USDC",

@@ -178,6 +178,13 @@
         "token": "0x1204371ac0e5176f4b8c5b2f16c2bec551b6fc1a",
         "requires": ["0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"]
     },
+    "iusd": {
+        "requiresIds": false,
+        "idType": "none",
+        "chainIds": [1],
+        "token": "0x48f9e38f3070ad8945dfeae3fa70987722e3d89c",
+        "requires": ["0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"]
+    },
     "jaaa": {
         "requiresIds": false,
         "idType": "none",
@@ -189,6 +196,66 @@
         "idType": "none",
         "token": "0x8c213ee79581ff4984583c6a801e5263418c4b86",
         "requires": ["0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"]
+    },
+    "liusd1w": {
+        "requiresIds": false,
+        "idType": "none",
+        "chainIds": [1],
+        "token": "0x12b004719fb632f1e7c010c6f5d6009fb4258442",
+        "requires": [
+            "0x48f9e38f3070ad8945dfeae3fa70987722e3d89c",
+            "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        ]
+    },
+    "liusd2w": {
+        "requiresIds": false,
+        "idType": "none",
+        "chainIds": [1],
+        "token": "0xf1839becaf586814d022f16cdb3504ff8d8ff361",
+        "requires": [
+            "0x48f9e38f3070ad8945dfeae3fa70987722e3d89c",
+            "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        ]
+    },
+    "liusd4w": {
+        "requiresIds": false,
+        "idType": "none",
+        "chainIds": [1],
+        "token": "0x66bcf6151d5558afb47c38b20663589843156078",
+        "requires": [
+            "0x48f9e38f3070ad8945dfeae3fa70987722e3d89c",
+            "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        ]
+    },
+    "liusd6w": {
+        "requiresIds": false,
+        "idType": "none",
+        "chainIds": [1],
+        "token": "0xb06cc4548febff3d66a680f9c516381c79bc9707",
+        "requires": [
+            "0x48f9e38f3070ad8945dfeae3fa70987722e3d89c",
+            "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        ]
+    },
+    "liusd8w": {
+        "requiresIds": false,
+        "idType": "none",
+        "chainIds": [1],
+        "token": "0xf68b95b7e851170c0e5123a3249dd1ca46215085",
+        "requires": [
+            "0x48f9e38f3070ad8945dfeae3fa70987722e3d89c",
+            "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        ]
+    },
+    "liusd13w": {
+        "requiresIds": false,
+        "idType": "none",
+        "chainIds": [1],
+        "token": "0xbd3f9814eb946e617f1d774a6762cdbec0bf087a",
+        "requires": [
+            "0x48f9e38f3070ad8945dfeae3fa70987722e3d89c",
+            "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        ]
     },
     "mapollo": {
         "requiresIds": false,
