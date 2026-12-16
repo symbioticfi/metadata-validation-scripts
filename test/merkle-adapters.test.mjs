@@ -19,6 +19,7 @@ const adapter = "0x1111111111111111111111111111111111111111";
 const registry = "0x2222222222222222222222222222222222222222";
 const vault = "0x3333333333333333333333333333333333333333";
 const marketId = `0x${"ab".repeat(32)}`;
+const lidoMarketId = "0xe4af8961b4e5a779b85d8c461be1007e4b78a7933976e0a5f23121682020de29";
 const metadataPath = `merkle-adapters/${adapter}/info.json`;
 const emptyInfo = { chains: [{ chainId: 1, protocols: [] }] };
 const allowlist = JSON.parse(
@@ -47,10 +48,21 @@ const targetProtocols = [
     "ember",
     "euler",
     "lagoon",
+    "lido_lend",
     "morpho_blue",
     "morpho_vaultv2",
     "tokens",
 ];
+// merkle-nav deployments/mainnet.jsonc, rwa.products (Ethereum block 26637381).
+const infinifiTokens = {
+    iusd: "0x48f9e38f3070ad8945dfeae3fa70987722e3d89c",
+    liusd1w: "0x12b004719fb632f1e7c010c6f5d6009fb4258442",
+    liusd2w: "0xf1839becaf586814d022f16cdb3504ff8d8ff361",
+    liusd4w: "0x66bcf6151d5558afb47c38b20663589843156078",
+    liusd6w: "0xb06cc4548febff3d66a680f9c516381c79bc9707",
+    liusd8w: "0xf68b95b7e851170c0e5123a3249dd1ca46215085",
+    liusd13w: "0xbd3f9814eb946e617f1d774a6762cdbec0bf087a",
+};
 const namedProducts = {
     midas: [
         "carrytradeusdtryleverage",
@@ -73,6 +85,7 @@ const namedProducts = {
     centrifuge: ["acrdx", "hyb", "jaaa", "jtrsy", "dejaaa", "dejtrsy"],
     pareto: ["aa_falconxusdc", "aa_fasanara", "aa_adaptivefrontier", "aa_rockawayx"],
     hastra: ["prime", "auto", "wylds"],
+    infinifi: Object.keys(infinifiTokens),
     openeden: ["hybond", "tbill"],
     noon: ["susn", "usn"],
     securitize: ["hinc"],
@@ -100,6 +113,7 @@ async function fixture(t) {
         factory: registry,
         factoryResult: undefined,
         invalidTargets: new Set(),
+        marketCores: {},
         // Tokens that vault asset() and market idToMarketParams() report; the zero
         // address touches no token.
         assets: {},
@@ -161,10 +175,11 @@ async function fixture(t) {
             return;
         }
         const target = call.params?.[0]?.data?.slice(-64)?.replace(/^0+/, "")?.toLowerCase();
-        const valid = !state.invalidTargets.has(
-            `0x${target?.padStart(call.params?.[0]?.data?.startsWith("0x5c60e39a") ? 64 : 40, "0")}`,
-        );
         const market = call.params?.[0]?.data?.startsWith("0x5c60e39a");
+        const id = `0x${target?.padStart(market ? 64 : 40, "0")}`;
+        const core = state.marketCores[id];
+        const valid =
+            !state.invalidTargets.has(id) && (!core || call.params[0].to.toLowerCase() === core);
         const result = market
             ? `0x${[0, 0, 0, 0, valid ? 1 : 0, 0].map((word) => word.toString(16).padStart(64, "0")).join("")}`
             : `0x${(call.params?.[0]?.to === registry || call.params?.[0]?.to === state.factory ? Number(state.registered) : Number(valid)).toString(16).padStart(64, "0")}`;
@@ -282,6 +297,7 @@ test("on-chain protocol identity rejects unrelated targets", async (t) => {
         ["euler", vault, { subaccounts: [0] }],
         ["morpho_vaultv2", vault, {}],
         ["morpho_blue", marketId, {}],
+        ["lido_lend", lidoMarketId, {}],
     ]) {
         await t.test(protocol, async (context) => {
             const f = await fixture(context);
@@ -297,6 +313,60 @@ test("on-chain protocol identity rejects unrelated targets", async (t) => {
             assert.match(result.output, new RegExp(`not a registered ${protocol} target`));
         });
     }
+});
+
+test("direct markets use the declared protocol's core for registration and token reads", async (t) => {
+    const lido = "0x026a770badc7126c7252ef8d407e5b9c56147491";
+    const blue = "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb";
+    for (const [protocol, core, id, valid] of [
+        ["lido_lend", lido, lidoMarketId, true],
+        ["morpho_blue", blue, marketId, true],
+        ["lido_lend", lido, marketId, false],
+        ["morpho_blue", blue, lidoMarketId, false],
+    ]) {
+        await t.test(`${protocol}: ${valid ? "own market" : "wrong core"}`, async (context) => {
+            const f = await fixture(context);
+            f.state.marketCores = { [lidoMarketId]: lido, [marketId]: blue };
+            const { weth, wsteth } = tokenAllowlist["1"];
+            f.state.marketTokens = [weth, wsteth];
+            const protocols = [
+                { protocol, ids: [id] },
+                { protocol: "tokens", ids: [weth, wsteth] },
+            ];
+            await f.write(metadataPath, JSON.stringify({ chains: [{ chainId: 1, protocols }] }));
+            const result = await f.run();
+            assert.equal(result.code, valid ? 0 : 1, result.output);
+            if (!valid)
+                assert.match(result.output, new RegExp(`not a registered ${protocol} target`));
+            const reads = f.calls
+                .map(({ params }) => params[0])
+                .filter(({ data }) => data.endsWith(id.slice(2)));
+            assert.deepEqual(
+                reads.map(({ to, data }) => [to.toLowerCase(), data.slice(0, 10)]),
+                valid
+                    ? [
+                          [core, "0x5c60e39a"],
+                          [core, "0x2c3c9157"],
+                      ]
+                    : [[core, "0x5c60e39a"]],
+            );
+        });
+    }
+});
+
+test("Lido Lend rejects non-Ethereum scopes even when inactive", async (t) => {
+    const f = await fixture(t);
+    const chains = [
+        { chainId: 1, protocols: [] },
+        { chainId: 11155111, protocols: [{ protocol: "lido_lend", ids: [lidoMarketId] }] },
+    ];
+    await f.write(metadataPath, JSON.stringify({ chains }));
+    for (const chainId of ["1", "11155111"]) {
+        const result = await f.run([metadataPath], { "INPUT_CHAIN-ID": chainId });
+        assert.equal(result.code, 1, result.output);
+        assert.match(result.output, /Add review/);
+    }
+    assert.equal(f.calls.length, 4);
 });
 
 test("target address casing preserves canonical membership checks", async (t) => {
@@ -651,8 +721,9 @@ test("unsupported products and execution-only integrations are not allowlisted",
         "derive_v3",
         "dusd",
         "erc4626",
-        "liusd13w",
-        "liusd4w",
+        "infinifi",
+        "liusd",
+        "liusd3w",
         "morpho_midnight",
         "said",
         "spkcc",
@@ -898,15 +969,15 @@ test("portfolio protocols cannot be declared twice", async (t) => {
     }
 });
 
-test("bounded vault metadata keeps the 16-market runtime bounds", async (t) => {
-    for (const protocol of ["morpho_blue", "morpho_vaultv2"]) {
+test("bounded market and vault metadata keeps the 16-target runtime bounds", async (t) => {
+    for (const protocol of ["morpho_blue", "lido_lend", "morpho_vaultv2"]) {
         for (const [count, code] of [
             [16, 0],
             [17, 1],
         ]) {
             await t.test(`${protocol}: ${count} ids`, async (context) => {
                 const f = await fixture(context);
-                const width = protocol === "morpho_blue" ? 64 : 40;
+                const width = allowlist[protocol].idType === "bytes32" ? 64 : 40;
                 const ids = Array.from(
                     { length: count },
                     (_, i) => `0x${(i + 1).toString(16).padStart(width, "0")}`,
@@ -923,10 +994,12 @@ test("bounded vault metadata keeps the 16-market runtime bounds", async (t) => {
     }
 });
 
-test("Morpho rejects zero and case-duplicate market identifiers", async (t) => {
+test("markets and vaults reject zero and case-duplicate identifiers", async (t) => {
     for (const [protocol, name, ids] of [
         ["morpho_blue", "zero", [`0x${"0".repeat(64)}`]],
         ["morpho_blue", "case duplicate", [marketId, `0x${marketId.slice(2).toUpperCase()}`]],
+        ["lido_lend", "zero", [`0x${"0".repeat(64)}`]],
+        ["lido_lend", "case duplicate", [marketId, `0x${marketId.slice(2).toUpperCase()}`]],
         ["morpho_vaultv2", "zero", [`0x${"0".repeat(40)}`]],
         ["morpho_vaultv2", "case duplicate", [usdc, `0x${usdc.slice(2).toUpperCase()}`]],
         ["lagoon", "zero", [`0x${"0".repeat(40)}`]],
@@ -1003,6 +1076,39 @@ test("Iris metadata accepts account-wide discovery on Ethereum only", async (t) 
         );
         const result = await f.run();
         assert.equal(result.code, code, result.output);
+    }
+});
+
+test("InfiniFi products use Ethereum token bindings and settle through iUSD and USDC", async (t) => {
+    for (const [protocol, token] of Object.entries(infinifiTokens)) {
+        assert.deepEqual(allowlist[protocol], {
+            requiresIds: false,
+            idType: "none",
+            chainIds: [1],
+            token,
+            requires: protocol === "iusd" ? [usdc] : [infinifiTokens.iusd, usdc],
+        });
+    }
+
+    const f = await fixture(t);
+    const receipt = { protocol: "iusd", ids: [] };
+    const locked = { protocol: "liusd4w", ids: [] };
+    const cash = { protocol: "tokens", ids: [usdc] };
+    for (const [chainId, protocols, expected] of [
+        [1, [receipt, cash], 0],
+        [1, [locked, receipt, cash], 0],
+        [1, [{ ...locked, ids: [infinifiTokens.liusd4w] }, receipt, cash], 1],
+        [1, [{ ...locked, subaccounts: [0] }, receipt, cash], 1],
+        [1, [{ protocol: "infinifi", ids: ["liusd4w"] }, receipt, cash], 1],
+        [1, [locked, { protocol: "tokens", ids: [usdc, infinifiTokens.iusd] }], 1],
+        [11155111, [receipt], 1],
+        [11155111, [locked], 1],
+    ]) {
+        const chains = [{ chainId, protocols }];
+        if (chainId !== 1) chains.push({ chainId: 1, protocols: [] });
+        await f.write(metadataPath, JSON.stringify({ chains }));
+        const result = await f.run();
+        assert.equal(result.code, expected, result.output);
     }
 });
 
@@ -1090,6 +1196,11 @@ test("schema rejects malformed metadata with PR feedback", async (t) => {
         ["vault cannot use a market ID", info({ protocol: "morpho_vaultv2", ids: [marketId] })],
         ["pool cannot use a market ID", info({ protocol: "aave_v3", ids: [marketId] })],
         ["Blue requires a market ID", info({ protocol: "morpho_blue", ids: [vault] })],
+        ["Lido Lend requires a market ID", info({ protocol: "lido_lend", ids: [vault] })],
+        [
+            "Lido Lend rejects subaccounts",
+            info({ protocol: "lido_lend", ids: [lidoMarketId], subaccounts: [0] }),
+        ],
         ["named product has no targets", info({ protocol: "mglobal", ids: [vault] })],
         ["3F discovers requests without supplied IDs", info({ protocol: "three_f", ids: [vault] })],
         ["Ember rejects unreviewed vaults", info({ protocol: "ember", ids: [vault] })],
@@ -1674,6 +1785,15 @@ test("all reviewed Ember vaults are selectable together", async (t) => {
 test("products require every token they pay out to be listed", async (t) => {
     const token = (name) => allowlist[name].token;
     for (const [name, protocols, missing] of [
+        ["iUSD without USDC", [{ protocol: "iusd", ids: [] }], [usdc]],
+        [
+            "liUSD without iUSD",
+            [
+                { protocol: "liusd13w", ids: [] },
+                { protocol: "tokens", ids: [usdc] },
+            ],
+            [infinifiTokens.iusd],
+        ],
         ["HINC without USDC", [{ protocol: "hinc", ids: [] }], [usdc]],
         [
             "HINC with USDC",
@@ -1742,6 +1862,7 @@ test("vault and market tokens must be listed", async (t) => {
         ["lagoon", lagoonVaults[0], {}],
         ["ember", allowlist.ember.allowedIds[0], {}],
         ["morpho_blue", marketId, {}],
+        ["lido_lend", lidoMarketId, {}],
     ];
     for (const [protocol, id, extra] of targets) {
         for (const listed of [[usdc], [usdc, lbtc]]) {

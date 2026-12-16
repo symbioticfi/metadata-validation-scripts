@@ -1,6 +1,6 @@
 # Merkle portfolio allowlist
 
-[`merkle-protocols.json`](../src/scripts/config/merkle-protocols.json) contains 46 metadata names: seven integrations requiring target IDs, Iris, 3F and Merkl, the `tokens` entry, and 35 named RWA products. The wire object requires `chains: [{chainId, protocols}]`, with a nonempty chain array, positive safe-integer chain IDs and a required protocols array per scope. Empty protocols arrays are permitted; duplicate chain IDs, extra scope fields and the old top-level protocols shape are rejected. Each protocol entry has `{protocol, ids}`; Euler additionally requires `subaccounts`. Protocol names cannot be repeated within one chain; separate chains may repeat names and IDs. `requiresIds` requires either a nonempty array or an empty array; `idType` is `address` (20 bytes), `bytes32` (32 bytes), `name` (exact lowercase name), or `none`.
+[`merkle-protocols.json`](../src/scripts/config/merkle-protocols.json) contains 57 metadata names. These cover eight integrations requiring target IDs, Iris, both 3F scopes, Merkl, `tokens` and 44 named products (41 RWA and three Mellow). The wire object requires `chains: [{chainId, protocols}]`, with a nonempty chain array, positive safe-integer chain IDs and a required protocols array per scope. Empty protocols arrays are permitted; duplicate chain IDs, extra scope fields and the old top-level protocols shape are rejected. Each protocol entry has `{protocol, ids}`; Euler additionally requires `subaccounts`. Protocol names cannot be repeated within one chain; separate chains may repeat names and IDs. `requiresIds` requires either a nonempty array or an empty array; `idType` is `address` (20 bytes), `bytes32` (32 bytes), `name` (exact lowercase name), or `none`.
 
 The catalogue baseline for this inventory is the Merkle adapter NAV runtime at [`de7853f4`](https://github.com/symbioticfi/merkle-adapter-nav/commit/de7853f4), reviewed on 9 November 2026. The inventory excludes the mMEV and Abraxas routes removed from that revision. Unsupported Midas products are excluded alongside their obsolete redemption endpoints. The ordinary wallet-token inventory also retains the separately reviewed uniBTC/USDS admission. Sources:
 
@@ -19,6 +19,7 @@ Both allowlists are imported into the validator bundle; validation makes no runt
 | `aave_v4`        | `address` | Only the twelve user-position spoke addresses in `allowedIds`, ignoring hex case. Treasury and tokenization-only spokes are excluded.                                                                                                    |
 | `euler`          | `address` | Retained collateral and debt EVaults, paired with every declared XOR subaccount offset. At most 48 seed pairs; NAV also attests canonical factory membership and pinned ownership.                                                       |
 | `morpho_blue`    | `bytes32` | At most 16 market IDs. NAV validates immutable market parameters against each ID.                                                                                                                                                        |
+| `lido_lend`      | `bytes32` | Ethereum only. Up to 16 direct market IDs covering supply, collateral and debt.                                                                                                                                                          |
 | `morpho_vaultv2` | `address` | At most 16 Vault V2 contracts; Vault V1 is excluded.                                                                                                                                                                                     |
 | `lagoon`         | `address` | Only the nine reviewed Ethereum vaults listed below; no subaccounts. The consumer requires a reviewed accounting profile. Omission makes no family read.                                                                                 |
 | `iris`           | `none`    | Ethereum mainnet only. Empty IDs select automatic Iris solver pod discovery. List the relevant debt and collateral tokens in ordinary wallet scope.                                                                                      |
@@ -28,9 +29,38 @@ Both allowlists are imported into the validator bundle; validation makes no runt
 | `merkl`          | `none`    | Empty array. Selects reward discovery for declared wallet tokens and RWA products; omission skips the rewards API and collector.                                                                                                         |
 | `tokens`         | `address` | Nonempty subset of the chain-specific wallet catalogue below.                                                                                                                                                                            |
 
-Target-ID validation checks format and any explicit `allowedIds` membership. It also checks active EVK membership in the [official Euler directory](https://app.euler.finance/api/public/metadata?chainId=1) and `EVaultFactory.isProxy` for Euler, `VaultV2Factory.isVaultV2` for Morpho V2, `Morpho.market(id).lastUpdate` for Blue markets. Failed or unreadable membership rejects the declaration. Ember has no published vault factory or registry, so its reviewed address list remains the provenance check. Aave deployment IDs use the reviewed catalogues. Reserve IDs, recipients, policies and execution permissions belong to execution configuration.
+Target-ID validation checks format and any explicit `allowedIds` membership. It also checks active EVK membership in the [official Euler directory](https://app.euler.finance/api/public/metadata?chainId=1) and `EVaultFactory.isProxy` for Euler, `VaultV2Factory.isVaultV2` for Morpho V2, and a nonzero `market(id).lastUpdate` on the respective core for Morpho Blue and Lido Lend. Failed or unreadable membership rejects the declaration. Ember has no published vault factory or registry, so its reviewed address list remains the provenance check. Aave deployment IDs use the reviewed catalogues. Reserve IDs, recipients, policies and execution permissions belong to execution configuration.
 
 Sources: [Aave/Euler catalogue](https://github.com/symbioticfi/merkle-adapter-nav/blob/de7853f4/internal/client/lending/catalog.go), [Morpho configuration](https://github.com/symbioticfi/merkle-adapter-nav/blob/de7853f4/nav/config.json), [3F reader](https://github.com/symbioticfi/merkle-adapter-nav/blob/de7853f4/internal/client/threef/threef.go), [Ember reader](https://github.com/symbioticfi/merkle-adapter-nav/blob/de7853f4/internal/client/ember/ember.go).
+
+## Lido Lend direct markets
+
+Declare each direct market once under `lido_lend` on chain 1. The same ID covers supply in Passive yield and collateral and debt in Borrow. Use 1–16 nonzero bytes32 IDs, unique ignoring hex case. Omit `subaccounts`. The WETH/wstETH market requires both wallet tokens.
+
+```json
+{
+    "chains": [
+        {
+            "chainId": 1,
+            "protocols": [
+                {
+                    "protocol": "lido_lend",
+                    "ids": ["0xe4af8961b4e5a779b85d8c461be1007e4b78a7933976e0a5f23121682020de29"]
+                },
+                {
+                    "protocol": "tokens",
+                    "ids": [
+                        "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+                        "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+                    ]
+                }
+            ]
+        }
+    ]
+}
+```
+
+The validator reads `market(id)` and `idToMarketParams(id)` from the [Lido Lend Ethereum core proxy](https://docs.lido.fi/lend/deployed-contracts/) at `0x026a770badc7126c7252Ef8d407E5b9C56147491`. A market registered only on Morpho Blue cannot satisfy this check, and vice versa. The example ID was registered on Lido Lend alone at Ethereum block 26,637,682. The `lido` pool under `aave_v3` is a separate integration.
 
 ## Lagoon scope and accounting profile
 
@@ -129,11 +159,11 @@ uniBTC uses the reviewed Chainlink uniBTC/BTC exchange rate multiplied by BTC/US
 
 tETH, weETH and wstETH remain ordinary wallet tokens; they have no separate protocol entries. Listing tETH requires listing wstETH, its quote asset.
 
-The NAV counts a non-debt position only in a token the metadata lists: a `tokens` entry, a selected Euler, Morpho V2, Lagoon or Ember vault, or a selected product's token. Every token a selection touches must therefore be listed. Each product's `requires` in `merkle-protocols.json` names its payout tokens (sUSN needs USN and USDC; PRIME needs wYLDS and USDC), and tETH needs its wstETH quote asset. In the active mainnet scope the validator also reads each selected Morpho Blue market's loan and collateral tokens and each selected vault's `asset()`. Tokens only live positions reveal, such as Aave reserves, HYBOND deposit currencies, 3F assets or Merkl rewards, are not checked; the NAV ignores them unless they are listed. Aave's Ether.fi and Lido pools remain part of Aave. Admitting these named tokens does not admit arbitrary ERC-4626 vaults.
+The NAV counts a non-debt position only in a token the metadata lists: a `tokens` entry, a selected Euler, Morpho V2, Lagoon or Ember vault, or a selected product's token. Every token a selection touches must therefore be listed. Each product's `requires` in `merkle-protocols.json` names its payout tokens (sUSN needs USN and USDC; PRIME needs wYLDS and USDC), and tETH needs its wstETH quote asset. In the active mainnet scope the validator also reads the loan and collateral tokens for each selected Morpho Blue or Lido Lend market and each selected vault's `asset()`. Tokens only live positions reveal, such as Aave reserves, HYBOND deposit currencies, 3F assets or Merkl rewards, are not checked; the NAV ignores them unless they are listed. Aave's Ether.fi and Lido pools remain part of Aave. Admitting these named tokens does not admit arbitrary ERC-4626 vaults.
 
 ## RWA products
 
-Each of these 34 names requires `ids: []`: canonical token and issuer contracts are fixed in the NAV catalogue. Separate products retain separate names even when their issuer or underlying currency is shared.
+Each of these 41 names requires `ids: []` because the NAV catalogue fixes the token and issuer contracts. Separate products retain separate names even when their issuer or underlying currency is shared.
 
 | Family              | Metadata names                                                                                                                                                                                    |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -141,6 +171,7 @@ Each of these 34 names requires `ids: []`: canonical token and issuer contracts 
 | Centrifuge (6)      | `acrdx`, `hyb`, `jaaa`, `jtrsy`, `dejaaa`, `dejtrsy`                                                                                                                                              |
 | Pareto (4)          | `aa_falconxusdc`, `aa_fasanara`, `aa_adaptivefrontier`, `aa_rockawayx`                                                                                                                            |
 | Hastra / Figure (3) | `prime`, `auto`, `wylds`                                                                                                                                                                          |
+| InfiniFi (7)        | `iusd`, `liusd1w`, `liusd2w`, `liusd4w`, `liusd6w`, `liusd8w`, `liusd13w`                                                                                                                         |
 | OpenEden (2)        | `hybond`, `tbill`                                                                                                                                                                                 |
 | Noon (2)            | `susn`, `usn`                                                                                                                                                                                     |
 | Securitize (1)      | `hinc`                                                                                                                                                                                            |
@@ -149,7 +180,7 @@ Each of these 34 names requires `ids: []`: canonical token and issuer contracts 
 
 PRIME/AUTO use the Hastra staking snapshot. Independently held wYLDS uses the separate Hastra yield snapshot, so `wylds` has its own entry. Likewise HYBOND/TBILL and sUSN/USN use independent snapshot lenses and product accounting.
 
-Bastion Trading and Pareto BB tranches are not supported. The four auxiliary Pareto receipt tokens remain within their respective AA product accounting, covering all 40 RWA token rows without requiring receipt declarations:
+Bastion Trading and Pareto BB tranches are not supported. The four auxiliary Pareto receipt tokens remain within their respective AA product accounting without requiring receipt declarations.
 
 | Pareto product   | Receipt token                                |
 | ---------------- | -------------------------------------------- |
@@ -162,11 +193,32 @@ mMEV and Ethereum Abraxas are rejected because the current NAV runtime has no ad
 
 mFARM, mevBTC, mEVUSD, mHyperETH, mMEV and Abraxas are unsupported and rejected. USN and wYLDS remain native accounting/conversion dependencies rather than directly buyable Strategy products. [Midas transparency](https://midas.app/transparency), [Pareto deprecations](https://docs.pareto.credit/developers/addresses/product/credit-vaults).
 
+### InfiniFi
+
+Use one Ethereum mainnet entry for each liUSD lock term. All terms unwind into iUSD and share its USDC redemption queue. NAV includes that queue when reading a lock. The validator requires an explicit `iusd` entry and USDC in `tokens.ids`. To track iUSD alone, omit the lock entries.
+
+```json
+{
+    "chains": [
+        {
+            "chainId": 1,
+            "protocols": [
+                { "protocol": "liusd4w", "ids": [] },
+                { "protocol": "iusd", "ids": [] },
+                { "protocol": "tokens", "ids": ["0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"] }
+            ]
+        }
+    ]
+}
+```
+
+The `infinifi` collector uses the product IDs in `merkle-nav/deployments/mainnet.jsonc` under `rwa.products`. Its gateway and locking controller bindings come from Ethereum block 26637381. The validator rejects a grouped `infinifi` entry, unsupported lock terms and product addresses in `tokens.ids`. Live use requires the matching NAV runtime, a deployed and verified `InfiniFiSnapshot` and an indexed subgraph.
+
 ## Rewards and excluded scope
 
 Declare `{"protocol":"merkl","ids":[]}` to select reward accounting. Omission skips the reward API and on-chain discovery. The reader verifies proofs against the pinned distributor root and subtracts claimed amounts. It admits selected wallet tokens and RWA products; unsupported pricing, including MORPHO/EUL/rEUL, is skipped. `liquid_lane_connector`, `liquid_lane_redeem` and `cow_swap` remain excluded metadata names.
 
-Generic ERC-4626 wallet discovery, Morpho Midnight, Morpho Vault V1 and Derive V3 are absent from the selected runtime. Named protocol readers retain their shared ERC-4626 accounting helpers; those helpers do not admit standalone vaults. HINC is the only admitted Securitize product. Declare `{"protocol":"hinc","ids":[]}` alongside USDC in `tokens.ids` on mainnet. Activation also requires the matching HINC NAV runtime and collector from [NAV PR #71](https://github.com/symbioticfi/merkle-adapter-nav/pull/71). The 14 deferred RWA tokens in the pinned NAV documentation are also outside the active reader and have no metadata entries here.
+Generic ERC-4626 wallet discovery, Morpho Midnight, Morpho Vault V1 and Derive V3 are absent from the selected runtime. Named protocol readers retain their shared ERC-4626 accounting helpers; those helpers do not admit standalone vaults. HINC is the only admitted Securitize product. Declare `{"protocol":"hinc","ids":[]}` alongside USDC in `tokens.ids` on mainnet. Activation also requires the matching HINC NAV runtime and collector from [NAV PR #71](https://github.com/symbioticfi/merkle-adapter-nav/pull/71). Of the 14 deferred tokens in the baseline NAV documentation, only iUSD, liUSD4w and liUSD13w now have metadata entries.
 
 Mellow Core Vaults use flat Ethereum product declarations with empty IDs.
 Include the corresponding settlement asset in `tokens.ids`.
@@ -185,7 +237,7 @@ accounts for the share and redemption ledgers.
 - Added `ember`, OpenEden `tbill`, independent `wylds` and `usn`, plus the five additional Pareto AA tranches. The current catalog admits 16 Midas products.
 - Changed `three_f` from required request addresses to empty IDs, matching automatic request discovery.
 - Removed `erc4626`, `morpho_midnight` and `derive_v3`, which lack runtime discovery readers.
-- Excluded Securitize's `acred`, `buidl`, `stac`, `vbill`, and deferred products `beqty`, `decrdx`, `dusd`, `liusd13w`, `liusd4w`, `said`, `spkcc`, `sthusd`, `susd3`, `uscc`.
+- Excluded Securitize's `acred`, `buidl`, `stac`, `vbill`, and deferred products `beqty`, `decrdx`, `dusd`, `said`, `spkcc`, `sthusd`, `susd3`, `uscc`.
 - Added wallet tokens cbBTC, DAI, PYUSD, tBTC and USDe. uniBTC and USDS remain admitted, with explicit NAV price routes added for both.
 - Replaced research across divergent branches and planned integrations with the pinned runtime revision above. Target admission and the separate NAV configuration remain explicit boundaries.
 
