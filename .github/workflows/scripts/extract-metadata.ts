@@ -51,6 +51,7 @@ type Template = Record<Directory, Record<string, Entity>>;
 
 async function grabEntitiesInfo(globalDirs: Directory[]) {
     const repoPath = [github.context.repo.owner, github.context.repo.repo].join("/");
+    const commit = github.context.sha;
     const result = Object.values(DIRECTORIES).reduce<Template>((acc, curr) => {
         acc[curr] = {};
 
@@ -75,7 +76,7 @@ async function grabEntitiesInfo(globalDirs: Directory[]) {
                         .catch(() => false);
 
                     if (hasLogo && dir !== DIRECTORIES.MERKLE_ADAPTERS) {
-                        const logoUrl = `https://raw.githubusercontent.com/${repoPath}/main/${entityPath}/logo.png`;
+                        const logoUrl = `https://raw.githubusercontent.com/${repoPath}/${commit}/${dir}/${encodeURIComponent(subdir)}/logo.png`;
 
                         entity.logo = logoUrl;
                     }
