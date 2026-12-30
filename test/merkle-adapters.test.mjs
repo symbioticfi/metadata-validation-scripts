@@ -9,7 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { encodePng, Image } from "image-js";
-import { getAddress } from "viem";
+import { getAddress, toFunctionSelector } from "viem";
 
 const actionPath = fileURLToPath(new URL("../dist/index.cjs", import.meta.url));
 const extractorPath = fileURLToPath(
@@ -34,6 +34,13 @@ const zero = `0x${"0".repeat(40)}`;
 const account = `0x${"ab".repeat(20)}`;
 const home = { chainId: 1, protocols: [] };
 const base = (change) => ({ chainId: 8453, account, protocols: [], ...change });
+// The strategy's own account at home, its owner, and what made both accounts.
+const mainAccount = `0x${"4d".repeat(20)}`;
+const owner = `0x${"c0".repeat(20)}`;
+const accountFactory = `0x${"fa".repeat(20)}`;
+const subaccount = `0x${"cd".repeat(20)}`;
+const sub = (change) => ({ account: subaccount, protocols: [], ...change });
+const strategyGetters = ["ACCOUNT_FACTORY()", "account()", "adapter()", "owner()"];
 const baseUsdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const baseCbbtc = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 const lagoonVaults = [
@@ -126,6 +133,12 @@ async function fixture(t) {
         // address touches no token.
         assets: {},
         marketTokens: [zero, zero],
+        // What the adapter and the accounts at home say about themselves. "0x" answers nothing.
+        strategy: {
+            [adapter]: { "ACCOUNT_FACTORY()": accountFactory, "account()": mainAccount },
+            [mainAccount]: { "adapter()": adapter, "owner()": owner },
+            [subaccount]: { "adapter()": adapter, "owner()": owner },
+        },
     };
     const server = createServer(async (request, response) => {
         if (request.url.startsWith("/euler-metadata")) {
@@ -177,6 +190,15 @@ async function fixture(t) {
             return;
         }
         const word = (address) => address.slice(2).padStart(64, "0");
+        const getter = strategyGetters.find(
+            (name) => toFunctionSelector(name) === call.params?.[0]?.data,
+        );
+        if (getter) {
+            const said = state.strategy[call.params[0].to.toLowerCase()]?.[getter];
+            const result = said ? `0x${word(said)}` : "0x";
+            response.end(JSON.stringify({ jsonrpc: "2.0", id: call.id, result }));
+            return;
+        }
         if (call.params?.[0]?.data === "0x38d52e0f") {
             const token = state.assets[call.params[0].to.toLowerCase()] ?? zero;
             response.end(
@@ -705,9 +727,92 @@ const refusedChains = [
         /Must match pattern/,
     ],
 ];
+const refusedSubaccounts = [
+    ["none in the list", [{ ...home, subaccounts: [] }], /Must NOT have fewer than 1 items/],
+    [
+        "a second layer",
+        [{ ...home, subaccounts: [sub({ subaccounts: [sub({ account: vault })] })] }],
+        /Must NOT have additional properties/,
+    ],
+    [
+        "a chain of its own",
+        [{ ...home, subaccounts: [sub({ chainId: 1 })] }],
+        /Must NOT have additional properties/,
+    ],
+    [
+        "no address",
+        [{ ...home, subaccounts: [{ protocols: [] }] }],
+        /Must have required property 'account'/,
+    ],
+    [
+        "no protocols",
+        [{ ...home, subaccounts: [{ account: subaccount }] }],
+        /Must have required property 'protocols'/,
+    ],
+    [
+        "the zero address",
+        [{ ...home, subaccounts: [sub({ account: zero })] }],
+        /Must match pattern/,
+    ],
+    [
+        "the same one twice",
+        [{ ...home, subaccounts: [sub(), sub({ account: `0x${"CD".repeat(20)}` })] }],
+        /Must not repeat an account on chain 1/,
+    ],
+    [
+        "the strategy's own account on Base",
+        [home, base({ subaccounts: [sub({ account: `0x${"AB".repeat(20)}` })] })],
+        /Must not repeat an account on chain 8453/,
+    ],
+    [
+        "3F on Base",
+        [{ ...home, subaccounts: [sub({ protocols: [{ protocol: "three_f_base", ids: [] }] })] }],
+        /Must be declared for the strategy's own account/,
+    ],
+    [
+        "a protocol twice",
+        [
+            {
+                ...home,
+                subaccounts: [
+                    sub({
+                        protocols: [
+                            { protocol: "aave_v3", ids: ["core"] },
+                            { protocol: "aave_v3", ids: ["lido"] },
+                        ],
+                    }),
+                ],
+            },
+        ],
+        /Must not repeat a portfolio protocol/,
+    ],
+    [
+        "a product that isn't open on Base",
+        [
+            home,
+            base({
+                subaccounts: [sub({ protocols: [{ protocol: "lagoon", ids: [lagoonVaults[0]] }] })],
+            }),
+        ],
+        /Is not supported on chain 8453/,
+    ],
+    [
+        "a product of Ethereum on Base",
+        [home, base({ subaccounts: [sub({ protocols: [{ protocol: "mglobal", ids: [] }] })] })],
+        /Is not supported on chain 8453/,
+    ],
+    [
+        "Ethereum's USDC on Base",
+        [home, base({ subaccounts: [sub({ protocols: [{ protocol: "tokens", ids: [usdc] }] })] })],
+        /Must match pattern/,
+    ],
+];
 
-for (const [name, chains, message] of refusedChains) {
-    test(`a further chain is refused before anything is looked up: ${name}`, async (t) => {
+for (const [kind, name, chains, message] of [
+    ...refusedChains.map((row) => ["further chain", ...row]),
+    ...refusedSubaccounts.map((row) => ["subaccount", ...row]),
+]) {
+    test(`a ${kind} is refused before anything is looked up: ${name}`, async (t) => {
         const f = await fixture(t);
         await f.write(metadataPath, JSON.stringify({ chains }));
         const result = await f.run();
@@ -781,6 +886,175 @@ test("a token listed at home is not listed on Base", async (t) => {
     await f.write(metadataPath, JSON.stringify({ chains: chains([baseUsdc, baseCbbtc]) }));
     const listed = await f.run();
     assert.equal(listed.code, 0, listed.output);
+});
+
+test("a subaccount passes when the chain says it is the strategy's", async (t) => {
+    const f = await fixture(t);
+    await f.write(
+        metadataPath,
+        JSON.stringify({
+            // The same address on two chains is two accounts.
+            chains: [{ ...home, subaccounts: [sub()] }, base({ subaccounts: [sub()] })],
+        }),
+    );
+    const result = await f.run();
+    assert.equal(result.code, 0, result.output);
+    // The adapter's factory and membership, then who made the subaccount, whose it is and who owns both.
+    assert.equal(f.calls.length, 2 + 6);
+    assert.equal(f.baseCalls.length, 0);
+});
+
+test("a subaccount that isn't the strategy's is refused on its line", async (t) => {
+    const stranger = `0x${"57".repeat(20)}`;
+    for (const [name, account, change, message] of [
+        [
+            "made by somebody else's factory",
+            subaccount,
+            (state) => state.invalidTargets.add(subaccount),
+            "Was not made by the strategy's account factory",
+        ],
+        [
+            "of another adapter",
+            subaccount,
+            ({ strategy }) => (strategy[subaccount]["adapter()"] = vault),
+            "Belongs to another adapter",
+        ],
+        ["the strategy's own account", mainAccount, () => {}, "Is the strategy's own account"],
+        [
+            "a stranger's that names this adapter",
+            subaccount,
+            ({ strategy }) => (strategy[subaccount]["owner()"] = stranger),
+            "Has another owner than the strategy's account",
+        ],
+        [
+            "one that says nothing about itself",
+            subaccount,
+            ({ strategy }) => delete strategy[subaccount],
+            "Could not be verified on Ethereum",
+        ],
+        [
+            "an adapter that says nothing",
+            subaccount,
+            ({ strategy }) => delete strategy[adapter]["account()"],
+            "Could not be verified on Ethereum",
+        ],
+    ]) {
+        await t.test(name, async (context) => {
+            const f = await fixture(context);
+            change(f.state);
+            await f.write(
+                metadataPath,
+                `{\n  "chains": [{\n    "chainId": 1, "protocols": [],\n    "subaccounts": [\n      { "account": "${account}", "protocols": [] }\n    ]\n  }]\n}\n`,
+            );
+            const result = await f.run([metadataPath], { LOCAL_ACTION_RUN: "false" });
+            assert.equal(result.code, 1, result.output);
+            assert.deepEqual(
+                f.githubCalls[0].body.comments.map(({ line, body }) => [line, body]),
+                [[5, message]],
+            );
+        });
+    }
+});
+
+test("a subaccount's products and tokens are its own", async (t) => {
+    const f = await fixture(t);
+    f.state.assets[vault] = usdc;
+    const morpho = { protocol: "morpho_vaultv2", ids: [vault] };
+    const tokens = { protocol: "tokens", ids: [usdc] };
+    const chains = (...protocols) => [
+        { chainId: 1, protocols: [tokens], subaccounts: [sub({ protocols })] },
+    ];
+    await f.write(metadataPath, JSON.stringify({ chains: chains(morpho) }, null, 1));
+    const without = await f.run([metadataPath], { LOCAL_ACTION_RUN: "false" });
+    assert.equal(without.code, 1, without.output);
+    const [comment] = f.githubCalls[0].body.comments;
+    assert.match(comment.body, new RegExp(`Touches ${usdc}, which metadata must list in tokens`));
+    const lines = JSON.stringify({ chains: chains(morpho) }, null, 1).split("\n");
+    assert.match(lines[comment.line - 1], new RegExp(vault));
+
+    await f.write(metadataPath, JSON.stringify({ chains: chains(morpho, tokens) }));
+    const listed = await f.run();
+    assert.equal(listed.code, 0, listed.output);
+});
+
+test("a subaccount belongs to one list and stays there", async (t) => {
+    const other = `upstream/merkle-adapters/${vault}/info.json`;
+    const own = `upstream/${metadataPath}`;
+    const upper = `0x${"CD".repeat(20)}`;
+    const atHome = [{ ...home, subaccounts: [sub()] }];
+    const onBase = [home, base({ subaccounts: [sub()] })];
+    const taken = (chainId) => new RegExp(`Is already named by another list for chain ${chainId}`);
+    const kept = (chainId) => new RegExp(`Must keep account ${subaccount} on chain ${chainId}`);
+    for (const [name, file, there, now, message] of [
+        [
+            "another list has it",
+            other,
+            [{ ...home, subaccounts: [sub({ account: upper })] }],
+            atHome,
+            taken(1),
+        ],
+        [
+            "it is another strategy's account on Base",
+            other,
+            [home, base({ account: upper })],
+            onBase,
+            taken(8453),
+        ],
+        [
+            "another strategy's subaccount becomes the account on Base",
+            other,
+            [home, base({ account: vault, subaccounts: [sub({ account: upper })] })],
+            [home, base({ account: subaccount })],
+            taken(8453),
+        ],
+        [
+            "another list has it on another chain",
+            other,
+            [home, base({ account: upper })],
+            atHome,
+            null,
+        ],
+        [
+            "its own list has it",
+            own,
+            [{ ...home, subaccounts: [sub({ account: upper })] }],
+            atHome,
+            null,
+        ],
+        ["it is dropped at home", own, atHome, [home], kept(1)],
+        ["it is dropped on Base", own, onBase, [home, base()], kept(8453)],
+        [
+            "another takes its place",
+            own,
+            [home, base({ subaccounts: [sub()] })],
+            [home, base({ subaccounts: [sub({ account: vault })] })],
+            kept(8453),
+        ],
+        [
+            "one more comes",
+            own,
+            onBase,
+            [home, base({ subaccounts: [sub(), sub({ account: vault })] })],
+            null,
+        ],
+    ]) {
+        await t.test(name, async (context) => {
+            const f = await fixture(context);
+            await f.write(metadataPath, JSON.stringify({ chains: now }));
+            await f.write(file, JSON.stringify({ chains: there }));
+            const result = await f.run();
+            assert.equal(result.code, message ? 1 : 0, result.output);
+            if (message) assert.match(result.output, message);
+        });
+    }
+
+    await t.test("the other lists aren't there", async (context) => {
+        const f = await fixture(context);
+        await f.write(metadataPath, JSON.stringify({ chains: atHome }));
+        const result = await f.run([metadataPath], { "INPUT_UPSTREAM-CHECKOUT-PATH": "" });
+        assert.equal(result.code, 1, result.output);
+        assert.match(result.output, /Could not be compared with the other lists/);
+    });
 });
 
 test("an account belongs to one list", async (t) => {

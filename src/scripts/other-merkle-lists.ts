@@ -3,13 +3,25 @@ import * as path from "path";
 
 import * as github from "./github";
 
+type NamedAccounts = {
+    chainId: number;
+    account?: string;
+    subaccounts?: { account: string }[];
+};
+
+/** "8453:0x…" in lower case for each account that a list names, subaccounts included. */
+export const accountsOf = (chains: NamedAccounts[]) =>
+    chains.flatMap(({ chainId, account, subaccounts = [] }) =>
+        [account, ...subaccounts.map((entry) => entry.account)].flatMap((named) =>
+            named ? [`${chainId}:${named.toLowerCase()}`] : [],
+        ),
+    );
+
 /**
- * "8453:0x…" in lower case for each further account that the selected lists on main name.
- * Undefined when they can't be read, so that nothing passes because nobody looked.
+ * All accounts that the selected lists on main name. Undefined when they can't be read, so that
+ * nothing passes because nobody looked.
  */
-async function furtherAccounts(
-    select: (list: string) => boolean,
-): Promise<Set<string> | undefined> {
+async function namedAccounts(select: (list: string) => boolean): Promise<Set<string> | undefined> {
     const upstreamDir = github.getInput("upstream-checkout-path");
     if (!upstreamDir) {
         return undefined;
@@ -22,11 +34,9 @@ async function furtherAccounts(
             names.map(async (name) => {
                 const { chains } = JSON.parse(
                     await fs.readFile(path.join(listsDir, name, "info.json"), "utf8"),
-                ) as { chains: { chainId: number; account?: string }[] };
+                ) as { chains: NamedAccounts[] };
 
-                return chains.flatMap(({ chainId, account }) =>
-                    account ? [`${chainId}:${account.toLowerCase()}`] : [],
-                );
+                return accountsOf(chains);
             }),
         );
 
@@ -37,7 +47,7 @@ async function furtherAccounts(
 }
 
 export const accountsInOwnList = (adapter: string) =>
-    furtherAccounts((list) => list === adapter.toLowerCase());
+    namedAccounts((list) => list === adapter.toLowerCase());
 
 export const accountsInOtherLists = (adapter: string) =>
-    furtherAccounts((list) => list !== adapter.toLowerCase());
+    namedAccounts((list) => list !== adapter.toLowerCase());

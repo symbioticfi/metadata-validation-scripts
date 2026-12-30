@@ -606,6 +606,66 @@
             "name": "further_aave_lido",
             "valid": false,
             "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"aave_v3\",\"ids\":[\"lido\"]}]}]}"
+        },
+        {
+            "name": "subaccounts_on_both_chains",
+            "valid": true,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[{\"protocol\":\"tokens\",\"ids\":[\"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48\"]},{\"protocol\":\"aave_v3\",\"ids\":[\"core\"]}],\"subaccounts\":[{\"account\":\"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"protocols\":[{\"protocol\":\"aave_v3\",\"ids\":[\"core\"]}]}]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"aave_v3\",\"ids\":[\"core\"]}],\"subaccounts\":[{\"account\":\"0xefefefefefefefefefefefefefefefefefefefef\",\"protocols\":[]}]}]}"
+        },
+        {
+            "name": "subaccounts_empty",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"subaccounts\":[]}]}"
+        },
+        {
+            "name": "subaccounts_null",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"subaccounts\":null}]}"
+        },
+        {
+            "name": "subaccounts_offsets",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"subaccounts\":[0]}]}"
+        },
+        {
+            "name": "subaccount_second_layer",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"subaccounts\":[{\"account\":\"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"protocols\":[],\"subaccounts\":[{\"account\":\"0xefefefefefefefefefefefefefefefefefefefef\",\"protocols\":[]}]}]}]}"
+        },
+        {
+            "name": "subaccount_extra_field",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"subaccounts\":[{\"account\":\"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"protocols\":[],\"name\":\"loans\"}]}]}"
+        },
+        {
+            "name": "subaccount_without_account",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"subaccounts\":[{\"protocols\":[]}]}]}"
+        },
+        {
+            "name": "subaccount_without_protocols",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"subaccounts\":[{\"account\":\"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}]}]}"
+        },
+        {
+            "name": "subaccount_zero",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"subaccounts\":[{\"account\":\"0x0000000000000000000000000000000000000000\",\"protocols\":[]}]}]}"
+        },
+        {
+            "name": "subaccount_twice",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"subaccounts\":[{\"account\":\"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"protocols\":[]},{\"account\":\"0xCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCD\",\"protocols\":[]}]}]}"
+        },
+        {
+            "name": "subaccount_is_the_further_account",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[],\"subaccounts\":[{\"account\":\"0xABABABABABABABABABABABABABABABABABABABAB\",\"protocols\":[]}]}]}"
+        },
+        {
+            "name": "subaccount_three_f_base",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"subaccounts\":[{\"account\":\"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"protocols\":[{\"protocol\":\"three_f_base\",\"ids\":[]},{\"protocol\":\"tokens\",\"ids\":[\"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48\"]}]}]}]}"
         }
     ]
 }

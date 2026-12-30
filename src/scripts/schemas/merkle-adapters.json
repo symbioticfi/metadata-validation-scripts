@@ -48,6 +48,23 @@
                             "required": ["protocol", "ids"],
                             "additionalProperties": false
                         }
+                    },
+                    "subaccounts": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "account": {
+                                    "$ref": "#/properties/chains/items/properties/account"
+                                },
+                                "protocols": {
+                                    "$ref": "#/properties/chains/items/properties/protocols"
+                                }
+                            },
+                            "required": ["account", "protocols"],
+                            "additionalProperties": false
+                        }
                     }
                 },
                 "required": ["chainId", "protocols"],

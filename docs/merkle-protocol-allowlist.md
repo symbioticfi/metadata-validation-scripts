@@ -1,6 +1,6 @@
 # Merkle portfolio allowlist
 
-[`merkle-protocols.json`](../src/scripts/config/merkle-protocols.json) contains 57 metadata names. These cover eight integrations requiring target IDs, Iris, both 3F scopes, Merkl, `tokens` and 44 named products (41 RWA and three Mellow). The wire object requires `chains: [{chainId, protocols}]`, with a nonempty chain array, positive safe-integer chain IDs and a required protocols array per scope. A scope for a [further chain](#further-chains) also requires `account`. Empty protocols arrays are permitted; duplicate chain IDs, extra scope fields and the old top-level protocols shape are rejected. Each protocol entry has `{protocol, ids}`; Euler additionally requires `subaccounts`. Protocol names cannot be repeated within one chain; separate chains may repeat names and IDs. `requiresIds` requires either a nonempty array or an empty array; `idType` is `address` (20 bytes), `bytes32` (32 bytes), `name` (exact lowercase name), or `none`.
+[`merkle-protocols.json`](../src/scripts/config/merkle-protocols.json) contains 57 metadata names. These cover eight integrations requiring target IDs, Iris, both 3F scopes, Merkl, `tokens` and 44 named products (41 RWA and three Mellow). The wire object requires `chains: [{chainId, protocols}]`, with a nonempty chain array, positive safe-integer chain IDs and a required protocols array per scope. A scope for a [further chain](#further-chains) also requires `account`, and any scope may have [`subaccounts`](#subaccounts). Empty protocols arrays are permitted; duplicate chain IDs, extra scope fields and the old top-level protocols shape are rejected. Each protocol entry has `{protocol, ids}`; Euler additionally requires `subaccounts`. Protocol names cannot be repeated within one chain; separate chains may repeat names and IDs. `requiresIds` requires either a nonempty array or an empty array; `idType` is `address` (20 bytes), `bytes32` (32 bytes), `name` (exact lowercase name), or `none`.
 
 The catalogue baseline for this inventory is the Merkle adapter NAV runtime at [`de7853f4`](https://github.com/symbioticfi/merkle-adapter-nav/commit/de7853f4), reviewed on 9 November 2026. The inventory excludes the mMEV and Abraxas routes removed from that revision. Unsupported Midas products are excluded alongside their obsolete redemption endpoints. The ordinary wallet-token inventory also retains the separately reviewed uniBTC/USDS admission. Sources:
 
@@ -70,6 +70,46 @@ A strategy can hold positions on another chain, in an account of its own there. 
 | Base  | `8453` | `tokens`, `aave_v3` with `core`, `euler`, `morpho_blue`, `morpho_vaultv2`, `three_f`, `merkl` |
 
 Targets are checked as on Ethereum, with the directory, factories and markets of their own chain. `rpc-url` belongs to the configured chain, so a further one is read from its public node. The validator doesn't check who made or owns the account. A list with a further chain may only be merged once the NAV runtime counts that chain.
+
+## Subaccounts
+
+A strategy can hold positions in more than one account on the same chain, for example to use two Aave E-Modes at once or to keep the risk of one loan apart. The further accounts are its subaccounts, and the chain's scope names them:
+
+```json
+{
+    "chains": [
+        {
+            "chainId": 1,
+            "protocols": [
+                { "protocol": "tokens", "ids": ["0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"] },
+                { "protocol": "aave_v3", "ids": ["core"] }
+            ],
+            "subaccounts": [
+                {
+                    "account": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+                    "protocols": [
+                        {
+                            "protocol": "tokens",
+                            "ids": ["0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"]
+                        },
+                        { "protocol": "aave_v3", "ids": ["core"] }
+                    ]
+                }
+            ]
+        }
+    ]
+}
+```
+
+- A scope without subaccounts omits the field. An entry has exactly `account` and `protocols`, so a subaccount has no subaccounts and no chain of its own.
+- `protocols` follows the rules of the scope's chain, for this account alone. A token, vault or market that only the scope's own `protocols` lists doesn't count for the subaccount, and the reverse. `protocols` may be empty: the subaccount then has cash only.
+- `three_f_base` belongs in the scope's own `protocols`, since the Base account that it reads is derived from the strategy's account.
+- An account stands once per chain, ignoring hex case. The [rules for further accounts](#further-chains) hold for subaccounts too: one list only, and it stays in the list that names it on `main`.
+- On the configured chain the validator also reads whose account it is. The adapter's `ACCOUNT_FACTORY()` must have made it, its `adapter()` must be the list's adapter, its `owner()` the owner of the strategy's account, and it isn't that account itself. Anybody can make an account that names an adapter, so `adapter()` alone doesn't prove anything. A subaccount on a further chain isn't read, like the account there.
+
+A list with subaccounts may only be merged once the NAV runtime counts them.
+
+The `subaccounts` of an [Euler entry](#euler-scope-and-nav-preparation) are something else: number offsets inside Euler, for the account whose `protocols` holds the entry.
 
 ## Lido Lend direct markets
 
@@ -141,7 +181,7 @@ The adapter's `merkle-adapters/<adapter-address>/info.json` declares EVaults and
 }
 ```
 
-The EVault above is illustrative. `subaccounts` is required only for Euler and is rejected on other entries. Its values are unique integers from 0 through 255. Offset 0 is the exact address returned by the adapter's pinned `account()` read; offset `n` is `address(uint160(account()) ^ uint160(n))`. This is XOR with the owner address, not replacement of its last byte. For example, an account ending in `0x7c` and offset 1 derive an account ending in `0x7d`. The metadata folder identifies the adapter, not this position-owning account. See the [official Euler derivation and ownership documentation](https://docs.euler.finance/build/evc/integration-guide/).
+The EVault above is illustrative. In a protocol entry `subaccounts` is required only for Euler and is rejected on other entries; the [`subaccounts` of a scope](#subaccounts) are whole accounts instead. Its values are unique integers from 0 through 255. Offset 0 is the exact address returned by the adapter's pinned `account()` read, or the subaccount whose `protocols` holds the entry; offset `n` is `address(uint160(account()) ^ uint160(n))`. This is XOR with the owner address, not replacement of its last byte. For example, an account ending in `0x7c` and offset 1 derive an account ending in `0x7d`. The metadata folder identifies the adapter, not this position-owning account. See the [official Euler derivation and ownership documentation](https://docs.euler.finance/build/evc/integration-guide/).
 
 Euler IDs must be nonzero addresses and unique ignoring hex case. Every EVault is paired with every offset, and every pair must be checked for both supply and debt. Their product must be at most 48. Only declared account/vault pairs are acquired; enabled collateral links selected supplies without discovering omitted vaults. Both Morpho lists retain their separate limit of 16 IDs; their market IDs and vault addresses must also be nonzero and unique ignoring hex case.
 
