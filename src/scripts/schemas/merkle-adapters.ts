@@ -16,6 +16,17 @@ function addressPattern(addresses: string[]) {
     return `^0x(?:${alternatives.join("|")})$`;
 }
 
+/** A rule of a chain for the protocols of the strategy's account there and of its subaccounts. */
+const forEveryAccount = (protocols: object) => ({
+    properties: {
+        protocols,
+        subaccounts: {
+            type: "array",
+            items: { type: "object", properties: { protocols } },
+        },
+    },
+});
+
 /** Compile the allowlist into the bundled schema, without runtime config file reads. */
 export default function getMerkleAdapterSchema() {
     const idRules = Object.entries(protocols).map(([protocol, rule]) => ({
@@ -95,21 +106,17 @@ export default function getMerkleAdapterSchema() {
                               chainId: { not: { enum: rule.chainIds } },
                           },
                       },
-                      then: {
-                          properties: {
-                              protocols: {
-                                  type: "array",
-                                  items: {
-                                      type: "object",
-                                      properties: {
-                                          protocol: {
-                                              not: { const: protocol },
-                                          },
-                                      },
+                      then: forEveryAccount({
+                          type: "array",
+                          items: {
+                              type: "object",
+                              properties: {
+                                  protocol: {
+                                      not: { const: protocol },
                                   },
                               },
                           },
-                      },
+                      }),
                   },
               ]
             : [],
@@ -154,34 +161,30 @@ export default function getMerkleAdapterSchema() {
                                               },
                                     },
                                 },
-                                then: {
-                                    properties: {
-                                        protocols: {
-                                            type: "array",
-                                            items: {
-                                                type: "object",
-                                                if: {
-                                                    properties: { protocol: { const: "tokens" } },
-                                                },
-                                                then: {
-                                                    properties: {
-                                                        ids: {
-                                                            type: "array",
-                                                            items: chainId
-                                                                ? {
-                                                                      type: "string",
-                                                                      pattern: addressPattern(
-                                                                          Object.values(addresses),
-                                                                      ),
-                                                                  }
-                                                                : false,
-                                                        },
-                                                    },
+                                then: forEveryAccount({
+                                    type: "array",
+                                    items: {
+                                        type: "object",
+                                        if: {
+                                            properties: { protocol: { const: "tokens" } },
+                                        },
+                                        then: {
+                                            properties: {
+                                                ids: {
+                                                    type: "array",
+                                                    items: chainId
+                                                        ? {
+                                                              type: "string",
+                                                              pattern: addressPattern(
+                                                                  Object.values(addresses),
+                                                              ),
+                                                          }
+                                                        : false,
                                                 },
                                             },
                                         },
                                     },
-                                },
+                                }),
                             }),
                         ),
                     ],

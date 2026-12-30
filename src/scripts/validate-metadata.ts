@@ -10,15 +10,18 @@ import merkleProtocols from "./config/merkle-protocols.json";
 import merkleTokens from "./config/merkle-tokens.json";
 import * as github from "./github";
 import * as messages from "./messages";
-import { accountsInOtherLists, accountsInOwnList } from "./other-merkle-lists";
+import { accountsInOtherLists, accountsInOwnList, accountsOf } from "./other-merkle-lists";
 import { getSchema } from "./schemas";
 import { Entity } from "./validate-fs";
 import { validateMerkleTargets } from "./validate-merkle-targets";
+import { validateSubaccounts } from "./validate-subaccounts";
 
+type MerkleProtocols = { protocol: string; ids: string[] }[];
 type MerkleChain = {
     chainId: number;
     account?: string;
-    protocols: { protocol: string; ids: string[] }[];
+    protocols: MerkleProtocols;
+    subaccounts?: { account: string; protocols: MerkleProtocols }[];
 };
 // `further` names the chains beside the configured one where a protocol is open.
 const protocolRules: Record<
@@ -30,6 +33,20 @@ const protocolRules: Record<
 const isOpenChain = (chainId: number) =>
     Object.hasOwn(merkleTokens, chainId) &&
     Boolean(getChain(chainId).testnet) === Boolean(getChain().testnet);
+
+/** The strategy's account on a chain, then its subaccounts there, each with its place in the file. */
+const accountsOn = (
+    { chainId, account, protocols, subaccounts = [] }: MerkleChain,
+    index: number,
+) => [
+    { chainId, path: `/chains/${index}`, isSubaccount: false, account, protocols },
+    ...subaccounts.map((entry, subIndex) => ({
+        chainId,
+        path: `/chains/${index}/subaccounts/${subIndex}`,
+        isSubaccount: true,
+        ...entry,
+    })),
+];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const normalizeErrors = (error: ErrorObject, lineMap: any) => {
@@ -104,7 +121,7 @@ export async function validateMetadata({ entityType, entityId, metadata: metadat
         }
 
         // The newest list is applied to the past too, so an account that leaves it is missing there.
-        const named = chains.map(({ chainId, account }) => `${chainId}:${account?.toLowerCase()}`);
+        const named = accountsOf(chains);
         for (const kept of (await accountsInOwnList(entityId)) ?? []) {
             if (!named.includes(kept)) {
                 const [chainId, account] = kept.split(":");
@@ -116,11 +133,10 @@ export async function validateMetadata({ entityType, entityId, metadata: metadat
             }
         }
 
-        const takenAccounts = chains.some(({ account }) => account)
-            ? await accountsInOtherLists(entityId)
-            : undefined;
+        const takenAccounts = named.length ? await accountsInOtherLists(entityId) : undefined;
         const seenChains = new Set<number>();
-        for (const [chainIndex, { chainId, account, protocols }] of chains.entries()) {
+        for (const [chainIndex, chain] of chains.entries()) {
+            const { chainId } = chain;
             const chainPath = `/chains/${chainIndex}`;
             const further = chainId !== homeId;
             if (seenChains.has(chainId)) {
@@ -134,82 +150,123 @@ export async function validateMetadata({ entityType, entityId, metadata: metadat
                 continue;
             }
 
-            if (!further && account) {
-                report(
-                    "homeAccount",
-                    `${chainPath}/account`,
-                    `must not name an account on the configured chain ${homeId}`,
-                );
-            } else if (further && !account) {
+            if (further && !chain.account) {
                 report(
                     "furtherAccount",
                     chainPath,
                     `must name the strategy's account on chain ${chainId}`,
                 );
-            } else if (account && !takenAccounts) {
-                report(
-                    "uniqueAccount",
-                    `${chainPath}/account`,
-                    "could not be compared with the other lists",
-                );
-            } else if (account && takenAccounts?.has(`${chainId}:${account.toLowerCase()}`)) {
-                report(
-                    "uniqueAccount",
-                    `${chainPath}/account`,
-                    `is already named by another list for chain ${chainId}`,
-                );
             }
 
-            const seenProtocols = new Set<string>();
-            for (const [index, { protocol, ids }] of protocols.entries()) {
-                const entryPath = `${chainPath}/protocols/${index}`;
-                if (seenProtocols.has(protocol)) {
+            const seenAccounts = new Set<string>();
+            for (const { path, isSubaccount, account, protocols } of accountsOn(
+                chain,
+                chainIndex,
+            )) {
+                const accountKey = `${chainId}:${account?.toLowerCase()}`;
+                if (account && !further && !isSubaccount) {
                     report(
-                        "uniqueProtocol",
-                        `${entryPath}/protocol`,
-                        "must not repeat a portfolio protocol",
+                        "homeAccount",
+                        `${path}/account`,
+                        `must not name an account on the configured chain ${homeId}`,
+                    );
+                } else if (account && seenAccounts.has(accountKey)) {
+                    report(
+                        "uniqueAccount",
+                        `${path}/account`,
+                        `must not repeat an account on chain ${chainId}`,
+                    );
+                } else if (account && !takenAccounts) {
+                    report(
+                        "uniqueAccount",
+                        `${path}/account`,
+                        "could not be compared with the other lists",
+                    );
+                } else if (account && takenAccounts?.has(accountKey)) {
+                    report(
+                        "uniqueAccount",
+                        `${path}/account`,
+                        `is already named by another list for chain ${chainId}`,
                     );
                 }
 
-                seenProtocols.add(protocol);
+                seenAccounts.add(accountKey);
 
-                const open = further ? protocolRules[protocol].further?.[chainId] : {};
-                const notOpen = `is not supported on chain ${chainId}`;
-                if (!open) {
-                    report("openProtocol", `${entryPath}/protocol`, notOpen);
-                }
-
-                const seenIds = new Set<string>();
-                for (const [idIndex, id] of ids.entries()) {
-                    const normalized = id.toLowerCase();
-                    if (seenIds.has(normalized)) {
+                const seenProtocols = new Set<string>();
+                for (const [index, { protocol, ids }] of protocols.entries()) {
+                    const entryPath = `${path}/protocols/${index}`;
+                    if (seenProtocols.has(protocol)) {
                         report(
-                            "uniqueMarketId",
-                            `${entryPath}/ids/${idIndex}`,
-                            "must not repeat a market identifier ignoring hex case",
+                            "uniqueProtocol",
+                            `${entryPath}/protocol`,
+                            "must not repeat a portfolio protocol",
                         );
                     }
 
-                    seenIds.add(normalized);
+                    seenProtocols.add(protocol);
 
-                    if (open?.allowedIds && !open.allowedIds.includes(id)) {
-                        report("openProtocol", `${entryPath}/ids/${idIndex}`, notOpen);
+                    const open = further ? protocolRules[protocol].further?.[chainId] : {};
+                    const notOpen = `is not supported on chain ${chainId}`;
+                    if (!open) {
+                        report("openProtocol", `${entryPath}/protocol`, notOpen);
+                    } else if (isSubaccount && protocol === "three_f_base") {
+                        report(
+                            "mainAccount",
+                            `${entryPath}/protocol`,
+                            "must be declared for the strategy's own account",
+                        );
+                    }
+
+                    const seenIds = new Set<string>();
+                    for (const [idIndex, id] of ids.entries()) {
+                        const normalized = id.toLowerCase();
+                        if (seenIds.has(normalized)) {
+                            report(
+                                "uniqueMarketId",
+                                `${entryPath}/ids/${idIndex}`,
+                                "must not repeat a market identifier ignoring hex case",
+                            );
+                        }
+
+                        seenIds.add(normalized);
+
+                        if (open?.allowedIds && !open.allowedIds.includes(id)) {
+                            report("openProtocol", `${entryPath}/ids/${idIndex}`, notOpen);
+                        }
                     }
                 }
             }
         }
 
         if (validationErrors.length === 0) {
-            const targetErrors = await Promise.all(
-                chains.map(({ chainId, protocols }) => validateMerkleTargets(protocols, chainId)),
+            const accounts = chains.flatMap(accountsOn);
+            const atHome = accounts.flatMap(({ chainId, path, isSubaccount, account }) =>
+                isSubaccount && chainId === homeId ? [{ path, account: account! }] : [],
             );
-            for (const [chainIndex, found] of targetErrors.entries()) {
+            const [targetErrors, subaccountErrors] = await Promise.all([
+                Promise.all(
+                    accounts.map(({ chainId, protocols }) =>
+                        validateMerkleTargets(protocols, chainId),
+                    ),
+                ),
+                validateSubaccounts(
+                    entityId,
+                    atHome.map(({ account }) => account),
+                ),
+            ]);
+            for (const [accountIndex, found] of targetErrors.entries()) {
                 for (const { index, idIndex, message } of found) {
                     report(
                         "protocolIdentity",
-                        `/chains/${chainIndex}/protocols/${index}${idIndex < 0 ? "" : `/ids/${idIndex}`}`,
+                        `${accounts[accountIndex].path}/protocols/${index}${idIndex < 0 ? "" : `/ids/${idIndex}`}`,
                         message,
                     );
+                }
+            }
+
+            for (const [index, message] of subaccountErrors.entries()) {
+                if (message) {
+                    report("strategyAccount", `${atHome[index].path}/account`, message);
                 }
             }
         }
