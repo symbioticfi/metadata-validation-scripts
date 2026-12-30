@@ -4,12 +4,20 @@
         "idType": "address",
         "conversions": {
             "0xd11c452fc99cf405034ee446803b6f6c1f6d5ed8": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+        },
+        "further": {
+            "8453": {}
         }
     },
     "aave_v3": {
         "requiresIds": true,
         "idType": "name",
-        "allowedIds": ["core", "etherfi", "lido", "horizon"]
+        "allowedIds": ["core", "etherfi", "lido", "horizon"],
+        "further": {
+            "8453": {
+                "allowedIds": ["core"]
+            }
+        }
     },
     "aave_v4": {
         "requiresIds": true,
@@ -31,11 +39,17 @@
     },
     "euler": {
         "requiresIds": true,
-        "idType": "address"
+        "idType": "address",
+        "further": {
+            "8453": {}
+        }
     },
     "morpho_blue": {
         "requiresIds": true,
-        "idType": "bytes32"
+        "idType": "bytes32",
+        "further": {
+            "8453": {}
+        }
     },
     "lido_lend": {
         "requiresIds": true,
@@ -44,7 +58,10 @@
     },
     "morpho_vaultv2": {
         "requiresIds": true,
-        "idType": "address"
+        "idType": "address",
+        "further": {
+            "8453": {}
+        }
     },
     "lagoon": {
         "requiresIds": true,
@@ -68,7 +85,10 @@
     },
     "three_f": {
         "requiresIds": false,
-        "idType": "none"
+        "idType": "none",
+        "further": {
+            "8453": {}
+        }
     },
     "three_f_base": {
         "requiresIds": false,
@@ -78,7 +98,10 @@
     },
     "merkl": {
         "requiresIds": false,
-        "idType": "none"
+        "idType": "none",
+        "further": {
+            "8453": {}
+        }
     },
     "ember": {
         "requiresIds": true,

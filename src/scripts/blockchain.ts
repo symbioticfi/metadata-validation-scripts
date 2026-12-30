@@ -3,8 +3,8 @@ import * as allChains from "viem/chains";
 
 import * as github from "./github";
 
-export const getChain = () => {
-    const chainId = +github.getInput("chain-id", { required: true });
+/** The configured chain, or the one with this ID. */
+export const getChain = (chainId = +github.getInput("chain-id", { required: true })) => {
     const chain = Object.values(allChains).find(({ id }) => id === chainId);
 
     if (!chain) {
@@ -14,8 +14,10 @@ export const getChain = () => {
     return chain;
 };
 
-export const createClient = () => {
-    const rpcUrl = github.getInput("rpc-url") || undefined;
+// shortcut: a further chain is read from viem's one public node, give it an input of its own when that refuses too often
+export const createClient = (chainId?: number) => {
+    const chain = getChain(chainId);
+    const rpcUrl = chain.id === getChain().id ? github.getInput("rpc-url") : "";
 
-    return createPublicClient({ chain: getChain(), transport: http(rpcUrl) });
+    return createPublicClient({ chain, transport: http(rpcUrl || undefined) });
 };

@@ -1,6 +1,6 @@
 {
     "schemaVersion": 2,
-    "note": "Raw cases validated by the bundled metadata action with configured chain 1 and local mock registry/target RPC replies. Other chains receive schema validation only.",
+    "note": "Raw cases validated by the bundled metadata action with configured chain 1 and local mock registry/target RPC replies for every chain.",
     "cases": [
         {
             "name": "empty_scope",
@@ -470,37 +470,37 @@
         {
             "name": "duplicate_inactive_chain",
             "valid": false,
-            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":10,\"protocols\":[]},{\"chainId\":10,\"protocols\":[]}]}"
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[]}]}"
         },
         {
             "name": "inactive_missing_protocols",
             "valid": false,
-            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":10}]}"
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\"}]}"
         },
         {
             "name": "inactive_unknown_protocol",
             "valid": false,
-            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":10,\"protocols\":[{\"protocol\":\"unknown_protocol\",\"ids\":[]}]}]}"
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"unknown_protocol\",\"ids\":[]}]}]}"
         },
         {
             "name": "inactive_duplicate_protocol",
             "valid": false,
-            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":10,\"protocols\":[{\"protocol\":\"lagoon\",\"ids\":[\"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"protocol\":\"lagoon\",\"ids\":[\"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}]}]}"
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"morpho_vaultv2\",\"ids\":[\"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"protocol\":\"morpho_vaultv2\",\"ids\":[\"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}]}]}"
         },
         {
             "name": "inactive_malformed_id",
             "valid": false,
-            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":10,\"protocols\":[{\"protocol\":\"lagoon\",\"ids\":[\"0x1234\"]}]}]}"
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"morpho_vaultv2\",\"ids\":[\"0x1234\"]}]}]}"
         },
         {
             "name": "inactive_case_duplicate_id",
             "valid": false,
-            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":10,\"protocols\":[{\"protocol\":\"lagoon\",\"ids\":[\"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"]}]}]}"
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"morpho_vaultv2\",\"ids\":[\"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"]}]}]}"
         },
         {
             "name": "inactive_wrong_chain_token",
             "valid": false,
-            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":10,\"protocols\":[{\"protocol\":\"tokens\",\"ids\":[\"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48\"]}]}]}"
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"tokens\",\"ids\":[\"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48\"]}]}]}"
         },
         {
             "name": "tokens_case_duplicate",
@@ -509,22 +509,22 @@
         },
         {
             "name": "mainnet_after_other_chain",
-            "valid": true,
+            "valid": false,
             "raw": "{\"chains\":[{\"chainId\":10,\"protocols\":[{\"protocol\":\"lagoon\",\"ids\":[\"0xdae854d0896ad2fee335689a3f7b4a95fd1a3e46\"]}]},{\"chainId\":1,\"protocols\":[]}]}"
         },
         {
             "name": "mainnet_before_other_chain",
-            "valid": true,
+            "valid": false,
             "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":10,\"protocols\":[{\"protocol\":\"lagoon\",\"ids\":[\"0xdae854d0896ad2fee335689a3f7b4a95fd1a3e46\"]}]}]}"
         },
         {
             "name": "same_protocol_and_id_on_other_chain",
-            "valid": true,
+            "valid": false,
             "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[{\"protocol\":\"lagoon\",\"ids\":[\"0xdae854d0896ad2fee335689a3f7b4a95fd1a3e46\"]}]},{\"chainId\":10,\"protocols\":[{\"protocol\":\"lagoon\",\"ids\":[\"0xdae854d0896ad2fee335689a3f7b4a95fd1a3e46\"]}]}]}"
         },
         {
             "name": "maximum_safe_inactive_chain",
-            "valid": true,
+            "valid": false,
             "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":9007199254740991,\"protocols\":[]}]}"
         },
         {
@@ -561,6 +561,51 @@
             "name": "lagoon_unlisted",
             "valid": false,
             "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[{\"protocol\":\"lagoon\",\"ids\":[\"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}]}]}"
+        },
+        {
+            "name": "two_chains",
+            "valid": true,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[{\"protocol\":\"tokens\",\"ids\":[\"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48\"]},{\"protocol\":\"aave_v3\",\"ids\":[\"core\"]}]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"tokens\",\"ids\":[\"0x833589fcd6edb6e08f4c7c32d4f71b54bda02913\",\"0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf\"]},{\"protocol\":\"aave_v3\",\"ids\":[\"core\"]},{\"protocol\":\"morpho_vaultv2\",\"ids\":[\"0xbeef0e0834849acc03f0089f01f4f1eeb06873c9\"]},{\"protocol\":\"euler\",\"ids\":[\"0xeaa709fdb7cccfbbf5185febf183f0138cde5983\"],\"subaccounts\":[0]},{\"protocol\":\"morpho_blue\",\"ids\":[\"0x9103c3b4e834476c9a62ea009ba2c884ee42e94e6e314a26f04d312434191836\"]},{\"protocol\":\"three_f\",\"ids\":[]},{\"protocol\":\"merkl\",\"ids\":[]}]}]}"
+        },
+        {
+            "name": "further_chain_first",
+            "valid": true,
+            "raw": "{\"chains\":[{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"tokens\",\"ids\":[\"0x833589fcd6edb6e08f4c7c32d4f71b54bda02913\",\"0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf\"]},{\"protocol\":\"aave_v3\",\"ids\":[\"core\"]},{\"protocol\":\"morpho_vaultv2\",\"ids\":[\"0xbeef0e0834849acc03f0089f01f4f1eeb06873c9\"]},{\"protocol\":\"euler\",\"ids\":[\"0xeaa709fdb7cccfbbf5185febf183f0138cde5983\"],\"subaccounts\":[0]},{\"protocol\":\"morpho_blue\",\"ids\":[\"0x9103c3b4e834476c9a62ea009ba2c884ee42e94e6e314a26f04d312434191836\"]},{\"protocol\":\"three_f\",\"ids\":[]},{\"protocol\":\"merkl\",\"ids\":[]}]},{\"chainId\":1,\"protocols\":[{\"protocol\":\"tokens\",\"ids\":[\"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48\"]},{\"protocol\":\"aave_v3\",\"ids\":[\"core\"]}]}]}"
+        },
+        {
+            "name": "further_chain_cash_only",
+            "valid": true,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[]}]}"
+        },
+        {
+            "name": "further_without_account",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"protocols\":[]}]}"
+        },
+        {
+            "name": "further_zero_account",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0x0000000000000000000000000000000000000000\",\"protocols\":[]}]}"
+        },
+        {
+            "name": "home_with_account",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[],\"account\":\"0xabababababababababababababababababababab\"}]}"
+        },
+        {
+            "name": "further_unknown_chain",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":10,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[]}]}"
+        },
+        {
+            "name": "further_lagoon",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"lagoon\",\"ids\":[\"0xdae854d0896ad2fee335689a3f7b4a95fd1a3e46\"]}]}]}"
+        },
+        {
+            "name": "further_aave_lido",
+            "valid": false,
+            "raw": "{\"chains\":[{\"chainId\":1,\"protocols\":[]},{\"chainId\":8453,\"account\":\"0xabababababababababababababababababababab\",\"protocols\":[{\"protocol\":\"aave_v3\",\"ids\":[\"lido\"]}]}]}"
         }
     ]
 }
