@@ -29,10 +29,10 @@ inputs:
     description: Blockchain chain ID to use for on-chain validation
     required: true
   rpc-url:
-    description: Blockchain RPC URL to use for on-chain validation
+    description: Blockchain RPC URL to use for on-chain validation of the configured chain
     required: false
   upstream-checkout-path:
-    description: Path to the upstream repository checkout folder
+    description: Path to the upstream repository checkout folder, needed for Merkle adapters with a further chain
     required: false
   rewards-factory:
     description: Rewards factory contract address to use for rewards validation

@@ -1,6 +1,6 @@
 # Merkle portfolio allowlist
 
-[`merkle-protocols.json`](../src/scripts/config/merkle-protocols.json) contains 57 metadata names. These cover eight integrations requiring target IDs, Iris, both 3F scopes, Merkl, `tokens` and 44 named products (41 RWA and three Mellow). The wire object requires `chains: [{chainId, protocols}]`, with a nonempty chain array, positive safe-integer chain IDs and a required protocols array per scope. Empty protocols arrays are permitted; duplicate chain IDs, extra scope fields and the old top-level protocols shape are rejected. Each protocol entry has `{protocol, ids}`; Euler additionally requires `subaccounts`. Protocol names cannot be repeated within one chain; separate chains may repeat names and IDs. `requiresIds` requires either a nonempty array or an empty array; `idType` is `address` (20 bytes), `bytes32` (32 bytes), `name` (exact lowercase name), or `none`.
+[`merkle-protocols.json`](../src/scripts/config/merkle-protocols.json) contains 57 metadata names. These cover eight integrations requiring target IDs, Iris, both 3F scopes, Merkl, `tokens` and 44 named products (41 RWA and three Mellow). The wire object requires `chains: [{chainId, protocols}]`, with a nonempty chain array, positive safe-integer chain IDs and a required protocols array per scope. A scope for a [further chain](#further-chains) also requires `account`. Empty protocols arrays are permitted; duplicate chain IDs, extra scope fields and the old top-level protocols shape are rejected. Each protocol entry has `{protocol, ids}`; Euler additionally requires `subaccounts`. Protocol names cannot be repeated within one chain; separate chains may repeat names and IDs. `requiresIds` requires either a nonempty array or an empty array; `idType` is `address` (20 bytes), `bytes32` (32 bytes), `name` (exact lowercase name), or `none`.
 
 The catalogue baseline for this inventory is the Merkle adapter NAV runtime at [`de7853f4`](https://github.com/symbioticfi/merkle-adapter-nav/commit/de7853f4), reviewed on 9 November 2026. The inventory excludes the mMEV and Abraxas routes removed from that revision. Unsupported Midas products are excluded alongside their obsolete redemption endpoints. The ordinary wallet-token inventory also retains the separately reviewed uniBTC/USDS admission. Sources:
 
@@ -9,7 +9,7 @@ The catalogue baseline for this inventory is the Merkle adapter NAV runtime at [
 - [Active RWA products and issuer bindings](https://github.com/symbioticfi/merkle-adapter-nav/blob/de7853f4/internal/client/rwa/catalog.go).
 - [Protocol and deferred-asset scope](https://github.com/symbioticfi/merkle-adapter-nav/blob/de7853f4/docs/supported-assets.md).
 
-Both allowlists are imported into the validator bundle; validation makes no runtime config-file reads. Selected Euler targets also require the official Euler metadata API to identify an active EVK vault; unavailable or empty metadata rejects admission. This action validates portfolio declarations and adapter factory membership. It does not grant execution permissions. All scopes receive schema and duplicate validation using their nested chain ID, including chain-specific token membership. The configured action `chain-id` must appear. Only its adapter factory membership and target declarations are checked through the configured RPC; Ethereum targets use canonical protocol contracts when those contracts expose membership. Other scopes receive no RPC identity attestation. Run the action under each chain configuration for that coverage; mainnet-only target checks reject active non-mainnet Euler, Morpho and Lagoon declarations.
+Both allowlists are imported into the validator bundle; validation makes no runtime config-file reads. Selected Euler targets also require the official Euler metadata API to identify an active EVK vault; unavailable or empty metadata rejects admission. This action validates portfolio declarations and adapter factory membership. It does not grant execution permissions. All scopes receive schema and duplicate validation using their nested chain ID, including chain-specific token membership. The configured action `chain-id` must appear, and adapter factory membership is checked on it through the configured RPC. Targets on Ethereum and Base use canonical protocol contracts when those contracts expose membership; target checks reject Euler, Morpho and Lagoon declarations on a test network.
 
 ## Integrations and target IDs
 
@@ -32,6 +32,44 @@ Both allowlists are imported into the validator bundle; validation makes no runt
 Target-ID validation checks format and any explicit `allowedIds` membership. It also checks active EVK membership in the [official Euler directory](https://app.euler.finance/api/public/metadata?chainId=1) and `EVaultFactory.isProxy` for Euler, `VaultV2Factory.isVaultV2` for Morpho V2, and a nonzero `market(id).lastUpdate` on the respective core for Morpho Blue and Lido Lend. Failed or unreadable membership rejects the declaration. Ember has no published vault factory or registry, so its reviewed address list remains the provenance check. Aave deployment IDs use the reviewed catalogues. Reserve IDs, recipients, policies and execution permissions belong to execution configuration.
 
 Sources: [Aave/Euler catalogue](https://github.com/symbioticfi/merkle-adapter-nav/blob/de7853f4/internal/client/lending/catalog.go), [Morpho configuration](https://github.com/symbioticfi/merkle-adapter-nav/blob/de7853f4/nav/config.json), [3F reader](https://github.com/symbioticfi/merkle-adapter-nav/blob/de7853f4/internal/client/threef/threef.go), [Ember reader](https://github.com/symbioticfi/merkle-adapter-nav/blob/de7853f4/internal/client/ember/ember.go).
+
+## Further chains
+
+A strategy can hold positions on another chain, in an account of its own there. Its list then gets a scope for that chain, which names the `account`:
+
+```json
+{
+    "chains": [
+        {
+            "chainId": 1,
+            "protocols": [
+                { "protocol": "tokens", "ids": ["0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"] }
+            ]
+        },
+        {
+            "chainId": 8453,
+            "account": "0xabababababababababababababababababababab",
+            "protocols": [
+                { "protocol": "tokens", "ids": ["0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"] },
+                { "protocol": "aave_v3", "ids": ["core"] }
+            ]
+        }
+    ]
+}
+```
+
+- `account` is required on every scope beside the configured chain's, and refused on that one. It is not the zero address.
+- An account belongs to one list. The validator compares `chainId` and `account` with every other list under `upstream-checkout-path`, ignoring hex case, and refuses the list when it can't.
+- An account stays in the list that names it on `main`. The services that work out the history apply the newest list to all past days, so a chain that leaves, or an account that another one replaces, would be missing from them.
+- The order of the scopes doesn't matter. `protocols` may be empty: the account then has cash only.
+- A chain is supported once it has a table in `merkle-tokens.json`. Main and test networks don't mix in one list.
+- `further` in `merkle-protocols.json` names the chains where a protocol is open, and which of its `allowedIds` exist there.
+
+| Chain | ID     | Protocols                                                                                     |
+| ----- | ------ | --------------------------------------------------------------------------------------------- |
+| Base  | `8453` | `tokens`, `aave_v3` with `core`, `euler`, `morpho_blue`, `morpho_vaultv2`, `three_f`, `merkl` |
+
+Targets are checked as on Ethereum, with the directory, factories and markets of their own chain. `rpc-url` belongs to the configured chain, so a further one is read from its public node. The validator doesn't check who made or owns the account. A list with a further chain may only be merged once the NAV runtime counts that chain.
 
 ## Lido Lend direct markets
 
@@ -124,7 +162,7 @@ Use the reviewed chain-specific deployment profile, metadata commit and adapter 
 
 ## Wallet tokens
 
-`tokens.ids` accepts exactly these 26 Ethereum mainnet addresses, the NAV's priced wallet routes, from [`merkle-tokens.json`](../src/scripts/config/merkle-tokens.json). Membership uses each enclosing scope's `chainId`, independently of the action chain. Matching accepts lowercase, checksum and uppercase hex spelling. Symbols are not IDs. Other chains require their own explicit token allowlist.
+`tokens.ids` accepts exactly these 26 Ethereum mainnet addresses, the NAV's priced wallet routes, from [`merkle-tokens.json`](../src/scripts/config/merkle-tokens.json). Membership uses each enclosing scope's `chainId`, independently of the action chain. Matching accepts lowercase, checksum and uppercase hex spelling. Symbols are not IDs. Base has its own table [below](#wallet-tokens-on-base); other chains require one before they can be used.
 
 | Token   | Ethereum address                             |
 | ------- | -------------------------------------------- |
@@ -155,11 +193,30 @@ Use the reviewed chain-specific deployment profile, metadata commit and adapter 
 | WETH    | `0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2` |
 | wstETH  | `0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0` |
 
+### Wallet tokens on Base
+
+A name means the same token as on Ethereum, whose price it is counted at.
+
+| Token  | Base address                                 |
+| ------ | -------------------------------------------- |
+| AAVE   | `0x63706e401c06ac8513145b7687a14804d17f814b` |
+| cbBTC  | `0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf` |
+| EURC   | `0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42` |
+| GHO    | `0x6bb7a212910682dcfdbd5bcbb3e28fb4e8da10ee` |
+| LBTC   | `0xecac9c5f704e954931349da37f60e39f515c11c1` |
+| tBTC   | `0x236aa50979d5f3de3bd1eeb40e81137f22ab794b` |
+| USDC   | `0x833589fcd6edb6e08f4c7c32d4f71b54bda02913` |
+| weETH  | `0x04c0599ae5a44757c0af6f9ec3b93da8976c150a` |
+| WETH   | `0x4200000000000000000000000000000000000006` |
+| wstETH | `0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452` |
+
+### Pricing and dependencies
+
 uniBTC uses the reviewed Chainlink uniBTC/BTC exchange rate multiplied by BTC/USD. USDS uses the reviewed Chainlink USDS/USD feed. These follow the normal NAV round and freshness checks; neither token relies on assumed parity. Both remain ordinary tokens, including supported Merkl rewards.
 
 tETH, weETH and wstETH remain ordinary wallet tokens; they have no separate protocol entries. Listing tETH requires listing wstETH, its quote asset.
 
-The NAV counts a non-debt position only in a token the metadata lists: a `tokens` entry, a selected Euler, Morpho V2, Lagoon or Ember vault, or a selected product's token. Every token a selection touches must therefore be listed. Each product's `requires` in `merkle-protocols.json` names its payout tokens (sUSN needs USN and USDC; PRIME needs wYLDS and USDC), and tETH needs its wstETH quote asset. In the active mainnet scope the validator also reads the loan and collateral tokens for each selected Morpho Blue or Lido Lend market and each selected vault's `asset()`. Tokens only live positions reveal, such as Aave reserves, HYBOND deposit currencies, 3F assets or Merkl rewards, are not checked; the NAV ignores them unless they are listed. Aave's Ether.fi and Lido pools remain part of Aave. Admitting these named tokens does not admit arbitrary ERC-4626 vaults.
+The NAV counts a non-debt position only in a token the metadata lists: a `tokens` entry, a selected Euler, Morpho V2, Lagoon or Ember vault, or a selected product's token. Every token a selection touches must therefore be listed. Each product's `requires` in `merkle-protocols.json` names its payout tokens (sUSN needs USN and USDC; PRIME needs wYLDS and USDC), and tETH needs its wstETH quote asset. On Ethereum mainnet and Base the validator also reads the loan and collateral tokens for each selected Morpho Blue or Lido Lend market and each selected vault's `asset()`. Tokens only live positions reveal, such as Aave reserves, HYBOND deposit currencies, 3F assets or Merkl rewards, are not checked; the NAV ignores them unless they are listed. Aave's Ether.fi and Lido pools remain part of Aave. Admitting these named tokens does not admit arbitrary ERC-4626 vaults.
 
 ## RWA products
 

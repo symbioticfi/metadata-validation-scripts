@@ -13,6 +13,10 @@
                         "minimum": 1,
                         "maximum": 9007199254740991
                     },
+                    "account": {
+                        "type": "string",
+                        "pattern": "^0x(?!0{40}$)[a-fA-F0-9]{40}$"
+                    },
                     "protocols": {
                         "type": "array",
                         "items": {

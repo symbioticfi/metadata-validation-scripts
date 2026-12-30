@@ -31,6 +31,11 @@ const tokenAllowlist = JSON.parse(
 const tokenIds = Object.values(tokenAllowlist["1"]);
 const usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 const zero = `0x${"0".repeat(40)}`;
+const account = `0x${"ab".repeat(20)}`;
+const home = { chainId: 1, protocols: [] };
+const base = (change) => ({ chainId: 8453, account, protocols: [], ...change });
+const baseUsdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const baseCbbtc = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 const lagoonVaults = [
     "0xdae854d0896ad2fee335689a3f7b4a95fd1a3e46",
     "0xce0b790ae0d8cf91e01f3fb69025e14569b574f3",
@@ -104,11 +109,14 @@ async function fixture(t) {
     t.after(() => rm(cwd, { recursive: true, force: true }));
 
     const calls = [];
+    const baseCalls = [];
+    const eulerUrls = [];
     const githubCalls = [];
     const state = {
         eulerMetadata: undefined,
         defaultEulerMetadata: {},
         eulerStatus: 200,
+        baseStatus: 200,
         registered: true,
         factory: registry,
         factoryResult: undefined,
@@ -120,7 +128,8 @@ async function fixture(t) {
         marketTokens: [zero, zero],
     };
     const server = createServer(async (request, response) => {
-        if (request.url === "/euler-metadata") {
+        if (request.url.startsWith("/euler-metadata")) {
+            eulerUrls.push(request.url);
             response.writeHead(state.eulerStatus, { "content-type": "application/json" });
             response.end(JSON.stringify(state.eulerMetadata ?? state.defaultEulerMetadata));
             return;
@@ -136,7 +145,13 @@ async function fixture(t) {
             response.end(JSON.stringify({ id: 1 }));
             return;
         }
-        calls.push(call);
+        const onBase = request.url.startsWith("/base");
+        (onBase ? baseCalls : calls).push(call);
+        if (onBase && state.baseStatus !== 200) {
+            response.writeHead(state.baseStatus);
+            response.end();
+            return;
+        }
         response.setHeader("content-type", "application/json");
         if (call.params?.[0]?.to === adapter && call.params[0].data === "0x2dd31000") {
             response.end(
@@ -188,16 +203,22 @@ async function fixture(t) {
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     t.after(() => new Promise((resolve) => server.close(resolve)));
 
-    const bootstrapPath = path.join(cwd, "mock-euler.mjs");
+    // Euler's directory and the public node of Base are the two addresses the action knows itself.
+    const bootstrapPath = path.join(cwd, "mock-fetch.mjs");
     await writeFile(
         bootstrapPath,
         `
 const original = globalThis.fetch;
+const local = "http://127.0.0.1:${server.address().port}";
 globalThis.fetch = (input, init) => original(
-    input === "https://app.euler.finance/api/public/metadata?chainId=1"
-        ? "http://127.0.0.1:${server.address().port}/euler-metadata" : input, init);
+    typeof input === "string"
+        ? input
+            .replace("https://app.euler.finance/api/public/metadata", local + "/euler-metadata")
+            .replace("https://mainnet.base.org", local + "/base")
+        : input, init);
 `,
     );
+    await mkdir(path.join(cwd, "upstream/merkle-adapters"), { recursive: true });
 
     const env = {
         ...process.env,
@@ -212,11 +233,14 @@ globalThis.fetch = (input, init) => original(
         "INPUT_OPERATOR-REGISTRY": registry,
         "INPUT_NETWORK-REGISTRY": registry,
         "INPUT_ADAPTER-REGISTRY": registry,
+        "INPUT_UPSTREAM-CHECKOUT-PATH": "upstream",
     };
 
     return {
         cwd,
         calls,
+        baseCalls,
+        eulerUrls,
         githubCalls,
         state,
         write: async (file, content) => {
@@ -474,8 +498,27 @@ test("bundled allowlist accepts every collected protocol and product", async (t)
     assert.equal(result.code, 0, result.output);
 });
 
+test("tokens on Base are ten that the NAV prices on Ethereum", () => {
+    assert.deepEqual(Object.keys(tokenAllowlist), ["1", "8453"]);
+    const names = Object.keys(tokenAllowlist["8453"]);
+    assert.deepEqual(names.toSorted(), [
+        "aave",
+        "cbbtc",
+        "eurc",
+        "gho",
+        "lbtc",
+        "tbtc",
+        "usdc",
+        "weeth",
+        "weth",
+        "wsteth",
+    ]);
+    assert.ok(names.every((name) => Object.hasOwn(tokenAllowlist["1"], name)));
+    assert.equal(tokenAllowlist["8453"].usdc, baseUsdc);
+    assert.equal(tokenAllowlist["8453"].cbbtc, baseCbbtc);
+});
+
 test("tokens accepts exactly the twenty-six NAV wallet token addresses", async (t) => {
-    assert.deepEqual(Object.keys(tokenAllowlist), ["1"]);
     assert.deepEqual(Object.keys(tokenAllowlist["1"]).sort(), [
         "aave",
         "ausd",
@@ -584,57 +627,264 @@ test("token addresses cannot be reused on a chain without a token allowlist", as
 
 test("token allowlists follow each scope chain rather than the action chain", async (t) => {
     const f = await fixture(t);
+    const ids = Object.values(tokenAllowlist["8453"] ?? {});
+    for (const [onBase, code] of [
+        [ids, 0],
+        [[...ids, usdc], 1],
+    ]) {
+        await f.write(
+            metadataPath,
+            JSON.stringify({
+                chains: [
+                    { chainId: 1, protocols: [{ protocol: "tokens", ids: tokenIds }] },
+                    base({ protocols: [{ protocol: "tokens", ids: onBase }] }),
+                ],
+            }),
+        );
+        const result = await f.run();
+        assert.equal(result.code, code, result.output);
+        if (code) assert.match(result.output, /Must match pattern/);
+    }
+    assert.equal(f.baseCalls.length, 0);
+});
+
+test("only configured-chain targets reach the action RPC", async (t) => {
+    const f = await fixture(t);
+    const euler = (id) => ({ protocol: "euler", ids: [id], subaccounts: [0] });
     await f.write(
         metadataPath,
         JSON.stringify({
             chains: [
-                { chainId: 1, protocols: [{ protocol: "tokens", ids: tokenIds }] },
-                { chainId: 11155111, protocols: [] },
+                base({ protocols: [euler(marketId.slice(0, 42))] }),
+                { chainId: 1, protocols: [euler(vault)] },
             ],
         }),
     );
-    const result = await f.run([metadataPath], { "INPUT_CHAIN-ID": "11155111" });
+    const result = await f.run();
     assert.equal(result.code, 0, result.output);
-    assert.equal(f.calls.length, 2);
-    assert.equal(f.calls[1].params[0].to, registry);
+    const asked = (calls) => calls.map(({ params }) => [params[0].to, params[0].data.slice(-40)]);
+    // Factory and membership of the adapter, then membership and asset() of the vault.
+    assert.equal(f.calls.length, 4);
+    assert.ok(asked(f.calls).some(([, last]) => last === vault.slice(2)));
+    assert.ok(asked(f.calls).every((call) => !call.join().includes(account.slice(2))));
+    assert.equal(f.baseCalls.length, 2);
+    assert.ok(asked(f.baseCalls).every((call) => !call.join().includes(vault.slice(2))));
 });
 
-test("only configured-chain targets reach the action RPC", async (t) => {
-    for (const chainId of [1, 11155111]) {
-        await t.test(String(chainId), async (context) => {
+const refusedChains = [
+    [
+        "no account",
+        [home, { chainId: 8453, protocols: [] }],
+        /Must name the strategy's account on chain 8453/,
+    ],
+    ["the zero address", [home, base({ account: zero })], /Must match pattern/],
+    [
+        "an account at home",
+        [{ ...home, account }],
+        /Must not name an account on the configured chain 1/,
+    ],
+    ["another chain", [home, base({ chainId: 10 })], /Chain 10 is not supported/],
+    [
+        "another chain without an account",
+        [home, { chainId: 10, protocols: [] }],
+        /Chain 10 is not supported/,
+    ],
+    [
+        "a product that isn't open there",
+        [home, base({ protocols: [{ protocol: "lagoon", ids: [lagoonVaults[0]] }] })],
+        /Is not supported on chain 8453/,
+    ],
+    [
+        "a market that isn't there",
+        [home, base({ protocols: [{ protocol: "aave_v3", ids: ["lido"] }] })],
+        /Is not supported on chain 8453/,
+    ],
+    [
+        "Ethereum's USDC",
+        [home, base({ protocols: [{ protocol: "tokens", ids: [usdc] }] })],
+        /Must match pattern/,
+    ],
+];
+
+for (const [name, chains, message] of refusedChains) {
+    test(`a further chain is refused before anything is looked up: ${name}`, async (t) => {
+        const f = await fixture(t);
+        await f.write(metadataPath, JSON.stringify({ chains }));
+        const result = await f.run();
+        assert.equal(result.code, 1, result.output);
+        assert.match(result.output, message);
+        assert.equal(f.calls.length, 2);
+        assert.equal(f.baseCalls.length, 0);
+    });
+}
+
+test("nothing more is said about a chain that is not supported", async (t) => {
+    const f = await fixture(t);
+    await f.write(
+        metadataPath,
+        JSON.stringify({
+            chains: [home, { chainId: 10, protocols: [{ protocol: "aave_v3", ids: ["core"] }] }],
+        }),
+    );
+    const result = await f.run([metadataPath], { LOCAL_ACTION_RUN: "false" });
+    assert.equal(result.code, 1, result.output);
+    assert.deepEqual(
+        f.githubCalls[0].body.comments.map(({ body }) => body),
+        ["Chain 10 is not supported"],
+    );
+});
+
+test("a list for Base passes, and its products are looked up on Base only", async (t) => {
+    const { cases } = JSON.parse(
+        await readFile(new URL("./fixtures/merkle-schema-parity.json", import.meta.url), "utf8"),
+    );
+    const f = await fixture(t);
+    f.state.assets = {
+        "0xeaa709fdb7cccfbbf5185febf183f0138cde5983": baseUsdc,
+        "0xbeef0e0834849acc03f0089f01f4f1eeb06873c9": baseUsdc,
+    };
+    f.state.marketTokens = [baseUsdc, baseCbbtc];
+    await f.write(metadataPath, cases.find(({ name }) => name === "two_chains").raw);
+    const result = await f.run();
+    assert.equal(result.code, 0, result.output);
+    assert.deepEqual(
+        new Set(f.baseCalls.map(({ params }) => params[0].to.toLowerCase())),
+        new Set([
+            "0x7f321498a801a191a93c840750ed637149ddf8d0", // Euler's factory there
+            "0x4501125508079a99ebbebce205dec9593c2b5857", // Morpho's vault factory there
+            "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb",
+            "0xeaa709fdb7cccfbbf5185febf183f0138cde5983", // asset()
+            "0xbeef0e0834849acc03f0089f01f4f1eeb06873c9", // asset()
+        ]),
+    );
+    assert.equal(f.calls.length, 2);
+    assert.equal(f.eulerUrls.length, 1);
+    assert.match(f.eulerUrls[0], /chainId=8453$/);
+});
+
+test("a token listed at home is not listed on Base", async (t) => {
+    const f = await fixture(t);
+    f.state.assets[vault] = baseCbbtc;
+    const chains = (ids) => [
+        { chainId: 1, protocols: [{ protocol: "tokens", ids: [tokenAllowlist["1"].cbbtc] }] },
+        base({
+            protocols: [
+                { protocol: "morpho_vaultv2", ids: [vault] },
+                { protocol: "tokens", ids },
+            ],
+        }),
+    ];
+    await f.write(metadataPath, JSON.stringify({ chains: chains([baseUsdc]) }));
+    const without = await f.run();
+    assert.equal(without.code, 1, without.output);
+    assert.match(without.output, new RegExp(`touches ${baseCbbtc}, which metadata must list`, "i"));
+    await f.write(metadataPath, JSON.stringify({ chains: chains([baseUsdc, baseCbbtc]) }));
+    const listed = await f.run();
+    assert.equal(listed.code, 0, listed.output);
+});
+
+test("an account belongs to one list", async (t) => {
+    const other = `upstream/merkle-adapters/${vault}/info.json`;
+    const named = (chainId) =>
+        JSON.stringify({
+            chains: [home, { ...base(), chainId, account: `0x${"AB".repeat(20)}` }],
+        });
+    for (const [name, file, content, inputs, message] of [
+        [
+            "another list names it",
+            other,
+            named(8453),
+            {},
+            /Is already named by another list for chain 8453/,
+        ],
+        ["another list names it on another chain", other, named(10), {}, null],
+        ["other lists have one chain", other, JSON.stringify(emptyInfo), {}, null],
+        ["its own list names it", `upstream/${metadataPath}`, named(8453), {}, null],
+        [
+            "another list can't be read",
+            other,
+            "{",
+            {},
+            /Could not be compared with the other lists/,
+        ],
+        [
+            "the other lists aren't there",
+            other,
+            JSON.stringify(emptyInfo),
+            { "INPUT_UPSTREAM-CHECKOUT-PATH": "" },
+            /Could not be compared with the other lists/,
+        ],
+    ]) {
+        await t.test(name, async (context) => {
             const f = await fixture(context);
-            f.state.invalidTargets.add(adapter);
-            await f.write(
-                metadataPath,
-                JSON.stringify({
-                    chains: [
-                        {
-                            chainId: 10,
-                            protocols: [{ protocol: "euler", ids: [adapter], subaccounts: [0] }],
-                        },
-                        {
-                            chainId: 1,
-                            protocols: [{ protocol: "euler", ids: [vault], subaccounts: [0] }],
-                        },
-                        { chainId: 11155111, protocols: [] },
-                    ],
-                }),
-            );
-            const result = await f.run([metadataPath], { "INPUT_CHAIN-ID": String(chainId) });
-            assert.equal(result.code, 0, result.output);
-            assert.equal(f.calls.length, chainId === 1 ? 4 : 2);
-            assert.ok(
-                f.calls
-                    .filter(
-                        (call) =>
-                            call.params[0].to !== registry &&
-                            call.params[0].to !== adapter &&
-                            call.params[0].data !== "0x38d52e0f",
-                    )
-                    .every((call) => call.params[0].data.endsWith(vault.slice(2))),
-            );
+            await f.write(metadataPath, JSON.stringify({ chains: [home, base()] }));
+            await f.write(file, content);
+            const result = await f.run([metadataPath], inputs);
+            assert.equal(result.code, message ? 1 : 0, result.output);
+            if (message) assert.match(result.output, message);
         });
     }
+});
+
+test("an account stays in the list that names it on main", async (t) => {
+    const list = (...chains) => JSON.stringify({ chains: [home, ...chains] });
+    const kept = new RegExp(`Must keep account ${account} on chain 8453`);
+    for (const [name, main, now, inputs, message] of [
+        ["its chain is dropped", list(base()), list(), {}, kept],
+        ["another account takes its place", list(base()), list(base({ account: vault })), {}, kept],
+        [
+            "its products change",
+            list(base({ account: `0x${"AB".repeat(20)}` })),
+            list(base({ protocols: [{ protocol: "tokens", ids: [baseUsdc] }] })),
+            {},
+            null,
+        ],
+        ["main names no further chain", list(), list(base()), {}, null],
+        ["main isn't there", list(base()), list(), { "INPUT_UPSTREAM-CHECKOUT-PATH": "" }, null],
+    ]) {
+        await t.test(name, async (context) => {
+            const f = await fixture(context);
+            await f.write(metadataPath, now);
+            await f.write(`upstream/${metadataPath}`, main);
+            // One list that can't be read doesn't hide what this adapter's own list says.
+            if (message) await f.write(`upstream/merkle-adapters/${registry}/info.json`, "{");
+            const result = await f.run([metadataPath], inputs);
+            assert.equal(result.code, message ? 1 : 0, result.output);
+            if (message) assert.match(result.output, message);
+        });
+    }
+});
+
+test("a list with one chain needs no other lists", async (t) => {
+    const f = await fixture(t);
+    await f.write(metadataPath, JSON.stringify(emptyInfo));
+    const result = await f.run([metadataPath], { "INPUT_UPSTREAM-CHECKOUT-PATH": "" });
+    assert.equal(result.code, 0, result.output);
+});
+
+test("a node of Base that doesn't answer refuses the list", async (t) => {
+    const f = await fixture(t);
+    f.state.baseStatus = 500;
+    await f.write(
+        metadataPath,
+        JSON.stringify({
+            chains: [home, base({ protocols: [{ protocol: "morpho_vaultv2", ids: [vault] }] })],
+        }),
+    );
+    const result = await f.run();
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /Could not verify morpho_vaultv2 target on Base/);
+});
+
+test("Base doesn't go with a test network", async (t) => {
+    const f = await fixture(t);
+    await f.write(
+        metadataPath,
+        JSON.stringify({ chains: [{ chainId: 11155111, protocols: [] }, base()] }),
+    );
+    const result = await f.run([metadataPath], { "INPUT_CHAIN-ID": "11155111" });
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /Chain 8453 is not supported/);
 });
 
 test("active non-mainnet protocol targets fail without mainnet RPC reads", async (t) => {

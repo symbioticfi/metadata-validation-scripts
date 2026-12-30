@@ -5,11 +5,31 @@ import * as fs from "fs/promises";
 import { parse } from "json-source-map";
 import { visit } from "jsonc-parser";
 
+import { getChain } from "./blockchain";
+import merkleProtocols from "./config/merkle-protocols.json";
+import merkleTokens from "./config/merkle-tokens.json";
 import * as github from "./github";
 import * as messages from "./messages";
+import { accountsInOtherLists, accountsInOwnList } from "./other-merkle-lists";
 import { getSchema } from "./schemas";
 import { Entity } from "./validate-fs";
 import { validateMerkleTargets } from "./validate-merkle-targets";
+
+type MerkleChain = {
+    chainId: number;
+    account?: string;
+    protocols: { protocol: string; ids: string[] }[];
+};
+// `further` names the chains beside the configured one where a protocol is open.
+const protocolRules: Record<
+    string,
+    { requiresIds: boolean; further?: Record<string, { allowedIds?: string[] }> }
+> = merkleProtocols;
+
+/** A further chain needs a token table, and test networks don't mix with main ones. */
+const isOpenChain = (chainId: number) =>
+    Object.hasOwn(merkleTokens, chainId) &&
+    Boolean(getChain(chainId).testnet) === Boolean(getChain().testnet);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const normalizeErrors = (error: ErrorObject, lineMap: any) => {
@@ -32,7 +52,7 @@ const normalizeErrors = (error: ErrorObject, lineMap: any) => {
     };
 };
 
-export async function validateMetadata({ entityType, metadata: metadataPath }: Entity) {
+export async function validateMetadata({ entityType, entityId, metadata: metadataPath }: Entity) {
     if (!metadataPath) {
         return;
     }
@@ -75,77 +95,122 @@ export async function validateMetadata({ entityType, metadata: metadataPath }: E
     const validationErrors: ErrorObject[] = [...(ajv.errors ?? [])];
 
     if (schemaValid && entityType === "merkle-adapters") {
-        const { chains } = metadata as {
-            chains: { chainId: number; protocols: { protocol: string; ids: string[] }[] }[];
-        };
-        const chainId = +github.getInput("chain-id", { required: true });
-        const activeIndex = chains.findIndex((scope) => scope.chainId === chainId);
-        if (activeIndex === -1) {
-            validationErrors.push({
-                keyword: "activeChain",
-                instancePath: "/chains",
-                schemaPath: "",
-                params: {},
-                message: `must include the configured chain ${chainId}`,
-            });
+        const { chains } = metadata as { chains: MerkleChain[] };
+        const report = (keyword: string, instancePath: string, message: string) =>
+            validationErrors.push({ keyword, instancePath, schemaPath: "", params: {}, message });
+        const homeId = +github.getInput("chain-id", { required: true });
+        if (!chains.some(({ chainId }) => chainId === homeId)) {
+            report("activeChain", "/chains", `must include the configured chain ${homeId}`);
         }
 
+        // The newest list is applied to the past too, so an account that leaves it is missing there.
+        const named = chains.map(({ chainId, account }) => `${chainId}:${account?.toLowerCase()}`);
+        for (const kept of (await accountsInOwnList(entityId)) ?? []) {
+            if (!named.includes(kept)) {
+                const [chainId, account] = kept.split(":");
+                report(
+                    "keptAccount",
+                    "/chains",
+                    `must keep account ${account} on chain ${chainId}`,
+                );
+            }
+        }
+
+        const takenAccounts = chains.some(({ account }) => account)
+            ? await accountsInOtherLists(entityId)
+            : undefined;
         const seenChains = new Set<number>();
-        for (const [chainIndex, scope] of chains.entries()) {
-            if (seenChains.has(scope.chainId)) {
-                validationErrors.push({
-                    keyword: "uniqueChain",
-                    instancePath: `/chains/${chainIndex}/chainId`,
-                    schemaPath: "",
-                    params: {},
-                    message: "must not repeat a chain ID",
-                });
+        for (const [chainIndex, { chainId, account, protocols }] of chains.entries()) {
+            const chainPath = `/chains/${chainIndex}`;
+            const further = chainId !== homeId;
+            if (seenChains.has(chainId)) {
+                report("uniqueChain", `${chainPath}/chainId`, "must not repeat a chain ID");
             }
 
-            seenChains.add(scope.chainId);
+            seenChains.add(chainId);
+
+            if (further && !isOpenChain(chainId)) {
+                report("openChain", `${chainPath}/chainId`, `chain ${chainId} is not supported`);
+                continue;
+            }
+
+            if (!further && account) {
+                report(
+                    "homeAccount",
+                    `${chainPath}/account`,
+                    `must not name an account on the configured chain ${homeId}`,
+                );
+            } else if (further && !account) {
+                report(
+                    "furtherAccount",
+                    chainPath,
+                    `must name the strategy's account on chain ${chainId}`,
+                );
+            } else if (account && !takenAccounts) {
+                report(
+                    "uniqueAccount",
+                    `${chainPath}/account`,
+                    "could not be compared with the other lists",
+                );
+            } else if (account && takenAccounts?.has(`${chainId}:${account.toLowerCase()}`)) {
+                report(
+                    "uniqueAccount",
+                    `${chainPath}/account`,
+                    `is already named by another list for chain ${chainId}`,
+                );
+            }
+
             const seenProtocols = new Set<string>();
-            for (const [index, entry] of scope.protocols.entries()) {
-                const entryPath = `/chains/${chainIndex}/protocols/${index}`;
-                if (seenProtocols.has(entry.protocol)) {
-                    validationErrors.push({
-                        keyword: "uniqueProtocol",
-                        instancePath: `${entryPath}/protocol`,
-                        schemaPath: "",
-                        params: {},
-                        message: "must not repeat a portfolio protocol",
-                    });
+            for (const [index, { protocol, ids }] of protocols.entries()) {
+                const entryPath = `${chainPath}/protocols/${index}`;
+                if (seenProtocols.has(protocol)) {
+                    report(
+                        "uniqueProtocol",
+                        `${entryPath}/protocol`,
+                        "must not repeat a portfolio protocol",
+                    );
                 }
 
-                seenProtocols.add(entry.protocol);
+                seenProtocols.add(protocol);
+
+                const open = further ? protocolRules[protocol].further?.[chainId] : {};
+                const notOpen = `is not supported on chain ${chainId}`;
+                if (!open) {
+                    report("openProtocol", `${entryPath}/protocol`, notOpen);
+                }
 
                 const seenIds = new Set<string>();
-                for (const [idIndex, id] of entry.ids.entries()) {
+                for (const [idIndex, id] of ids.entries()) {
                     const normalized = id.toLowerCase();
                     if (seenIds.has(normalized)) {
-                        validationErrors.push({
-                            keyword: "uniqueMarketId",
-                            instancePath: `${entryPath}/ids/${idIndex}`,
-                            schemaPath: "",
-                            params: {},
-                            message: "must not repeat a market identifier ignoring hex case",
-                        });
+                        report(
+                            "uniqueMarketId",
+                            `${entryPath}/ids/${idIndex}`,
+                            "must not repeat a market identifier ignoring hex case",
+                        );
                     }
 
                     seenIds.add(normalized);
+
+                    if (open?.allowedIds && !open.allowedIds.includes(id)) {
+                        report("openProtocol", `${entryPath}/ids/${idIndex}`, notOpen);
+                    }
                 }
             }
         }
 
         if (validationErrors.length === 0) {
-            const targetErrors = await validateMerkleTargets(chains[activeIndex].protocols);
-            for (const { index, idIndex, message } of targetErrors) {
-                validationErrors.push({
-                    keyword: "protocolIdentity",
-                    instancePath: `/chains/${activeIndex}/protocols/${index}${idIndex < 0 ? "" : `/ids/${idIndex}`}`,
-                    schemaPath: "",
-                    params: {},
-                    message,
-                });
+            const targetErrors = await Promise.all(
+                chains.map(({ chainId, protocols }) => validateMerkleTargets(protocols, chainId)),
+            );
+            for (const [chainIndex, found] of targetErrors.entries()) {
+                for (const { index, idIndex, message } of found) {
+                    report(
+                        "protocolIdentity",
+                        `/chains/${chainIndex}/protocols/${index}${idIndex < 0 ? "" : `/ids/${idIndex}`}`,
+                        message,
+                    );
+                }
             }
         }
     }
