@@ -128,7 +128,7 @@ Validation skips remaining steps if entity is deleted.
 - `adapter-registry` (optional, deprecated): Ignored for compatibility with existing workflows. Both adapter types use their own `FACTORY()` and its `isEntity(adapter)` check.
 - `chain-id` (required): Chain ID for on-chain validation.
 - `rpc-url` (optional): RPC URL for on-chain validation of the configured chain. Further chains of a Merkle adapter are read from their public node.
-- `upstream-checkout-path` (optional): Path to upstream repo checkout. A Merkle adapter with a further chain needs it, because its account is compared with the lists there.
+- `upstream-checkout-path` (optional): Path to upstream repo checkout. A Merkle adapter with a further chain or a subaccount needs it, because the accounts are compared with the lists there.
 - `rewards-factory` (optional): Rewards factory contract address.
 
 ### Outputs
