@@ -10,7 +10,7 @@ import merkleProtocols from "./config/merkle-protocols.json";
 import merkleTokens from "./config/merkle-tokens.json";
 import * as github from "./github";
 import * as messages from "./messages";
-import { accountsInOtherLists } from "./other-merkle-lists";
+import { accountsInOtherLists, accountsInOwnList } from "./other-merkle-lists";
 import { getSchema } from "./schemas";
 import { Entity } from "./validate-fs";
 import { validateMerkleTargets } from "./validate-merkle-targets";
@@ -101,6 +101,19 @@ export async function validateMetadata({ entityType, entityId, metadata: metadat
         const homeId = +github.getInput("chain-id", { required: true });
         if (!chains.some(({ chainId }) => chainId === homeId)) {
             report("activeChain", "/chains", `must include the configured chain ${homeId}`);
+        }
+
+        // The newest list is applied to the past too, so an account that leaves it is missing there.
+        const named = chains.map(({ chainId, account }) => `${chainId}:${account?.toLowerCase()}`);
+        for (const kept of (await accountsInOwnList(entityId)) ?? []) {
+            if (!named.includes(kept)) {
+                const [chainId, account] = kept.split(":");
+                report(
+                    "keptAccount",
+                    "/chains",
+                    `must keep account ${account} on chain ${chainId}`,
+                );
+            }
         }
 
         const takenAccounts = chains.some(({ account }) => account)

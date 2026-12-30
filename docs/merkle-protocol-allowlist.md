@@ -60,6 +60,7 @@ A strategy can hold positions on another chain, in an account of its own there. 
 
 - `account` is required on every scope beside the configured chain's, and refused on that one. It is not the zero address.
 - An account belongs to one list. The validator compares `chainId` and `account` with every other list under `upstream-checkout-path`, ignoring hex case, and refuses the list when it can't.
+- An account stays in the list that names it on `main`. The services that work out the history apply the newest list to all past days, so a chain that leaves, or an account that another one replaces, would be missing from them.
 - The order of the scopes doesn't matter. `protocols` may be empty: the account then has cash only.
 - A chain is supported once it has a table in `merkle-tokens.json`. Main and test networks don't mix in one list.
 - `further` in `merkle-protocols.json` names the chains where a protocol is open, and which of its `allowedIds` exist there.

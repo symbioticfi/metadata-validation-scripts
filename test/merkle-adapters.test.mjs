@@ -826,6 +826,35 @@ test("an account belongs to one list", async (t) => {
     }
 });
 
+test("an account stays in the list that names it on main", async (t) => {
+    const list = (...chains) => JSON.stringify({ chains: [home, ...chains] });
+    const kept = new RegExp(`Must keep account ${account} on chain 8453`);
+    for (const [name, main, now, inputs, message] of [
+        ["its chain is dropped", list(base()), list(), {}, kept],
+        ["another account takes its place", list(base()), list(base({ account: vault })), {}, kept],
+        [
+            "its products change",
+            list(base({ account: `0x${"AB".repeat(20)}` })),
+            list(base({ protocols: [{ protocol: "tokens", ids: [baseUsdc] }] })),
+            {},
+            null,
+        ],
+        ["main names no further chain", list(), list(base()), {}, null],
+        ["main isn't there", list(base()), list(), { "INPUT_UPSTREAM-CHECKOUT-PATH": "" }, null],
+    ]) {
+        await t.test(name, async (context) => {
+            const f = await fixture(context);
+            await f.write(metadataPath, now);
+            await f.write(`upstream/${metadataPath}`, main);
+            // One list that can't be read doesn't hide what this adapter's own list says.
+            if (message) await f.write(`upstream/merkle-adapters/${registry}/info.json`, "{");
+            const result = await f.run([metadataPath], inputs);
+            assert.equal(result.code, message ? 1 : 0, result.output);
+            if (message) assert.match(result.output, message);
+        });
+    }
+});
+
 test("a list with one chain needs no other lists", async (t) => {
     const f = await fixture(t);
     await f.write(metadataPath, JSON.stringify(emptyInfo));
